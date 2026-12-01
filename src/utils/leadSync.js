@@ -1,6 +1,7 @@
 import { GOOGLE_SCRIPT_URL } from './otpService';
 
 export const META_PIXEL_ID = '1151686937053289';
+export const GA_MEASUREMENT_ID = 'G-NWH3SK1CFY';
 
 /**
  * Safely fire Meta Pixel standard or custom events if fbq is loaded
@@ -12,6 +13,19 @@ export function trackMetaPixelEvent(eventName, params = {}, isCustom = false) {
     }
   } catch (err) {
     console.warn('Meta Pixel event skipped:', err);
+  }
+}
+
+/**
+ * Safely fire Google Analytics 4 (gtag) events if gtag is loaded
+ */
+export function trackGAEvent(eventName, params = {}) {
+  try {
+    if (typeof window !== 'undefined' && typeof window.gtag === 'function') {
+      window.gtag('event', eventName, params);
+    }
+  } catch (err) {
+    console.warn('Google Analytics event skipped:', err);
   }
 }
 
@@ -45,19 +59,33 @@ export async function syncLeadData(stage, payload) {
     ...payload,
   };
 
-  // Fire Meta Pixel events for key conversion milestones
+  // Fire Meta Pixel & Google Analytics (GA4) events for key conversion milestones
   const profile = payload?.profile || {};
   const qualification = payload?.qualification || {};
 
-  if (stage === 'FORM_SUBMITTED_OTP_PENDING') {
+  if (stage === 'FORM_STEP_1_BUSINESS_COMPLETED') {
+    trackGAEvent('form_step_1_completed', {
+      business_type: profile.businessType || '',
+      designation: profile.designation || '',
+    });
+  } else if (stage === 'FORM_SUBMITTED_OTP_PENDING') {
     trackMetaPixelEvent('InitiateCheckout', {
       content_name: 'Onboarding Form Submitted (OTP Pending)',
+      business_type: profile.businessType || '',
+      designation: profile.designation || '',
+    });
+    trackGAEvent('form_submitted_otp_pending', {
       business_type: profile.businessType || '',
       designation: profile.designation || '',
     });
   } else if (stage === 'OTP_VERIFIED_ENTERED_CHAT') {
     trackMetaPixelEvent('Lead', {
       content_name: 'WhatsApp OTP Verified Lead',
+      business_name: profile.businessName || '',
+      business_type: profile.businessType || '',
+      designation: profile.designation || '',
+    });
+    trackGAEvent('generate_lead', {
       business_name: profile.businessName || '',
       business_type: profile.businessType || '',
       designation: profile.designation || '',
@@ -77,6 +105,13 @@ export async function syncLeadData(stage, payload) {
       monthly_revenue: qualification.monthly_revenue || '',
       marketing_spend: qualification.marketing_spend || '',
     });
+    trackGAEvent('qualification_completed', {
+      business_name: profile.businessName || '',
+      business_type: profile.businessType || '',
+      monthly_revenue: qualification.monthly_revenue || '',
+      marketing_spend: qualification.marketing_spend || '',
+      appointment_preference: qualification.appointment_preference || '',
+    });
   } else if (stage && stage.startsWith('CHAT_STEP_')) {
     trackMetaPixelEvent(
       'QualificationStep',
@@ -86,6 +121,10 @@ export async function syncLeadData(stage, payload) {
       },
       true
     );
+    trackGAEvent('qualification_step', {
+      step: stage,
+      last_step: payload?.lastStep || stage,
+    });
   }
 
   try {
