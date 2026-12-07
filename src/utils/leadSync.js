@@ -146,6 +146,7 @@ export async function syncLeadData(stage, payload) {
     await fetch(GOOGLE_SCRIPT_URL, {
       method: 'POST',
       mode: 'no-cors',
+      keepalive: true,
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(record),
     });
@@ -153,5 +154,37 @@ export async function syncLeadData(stage, payload) {
   } catch (error) {
     console.error('Webhook sync error:', error);
     return { ok: false, mode: 'webhook_error', error, record };
+  }
+}
+
+/**
+ * Reliable background beacon used when the user closes/switches tab mid-form
+ * so even partial details typed into the active input are captured in Google Sheets.
+ */
+export function syncLeadBeacon(stage, payload) {
+  try {
+    const record = {
+      action: 'UPSERT_LEAD',
+      sessionId: getOrCreateSessionId(),
+      stage,
+      lastStep: payload?.lastStep || stage,
+      timestamp: new Date().toISOString(),
+      ...payload,
+    };
+    const body = JSON.stringify(record);
+    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      const blob = new Blob([body], { type: 'text/plain;charset=utf-8' });
+      navigator.sendBeacon(GOOGLE_SCRIPT_URL, blob);
+    } else {
+      fetch(GOOGLE_SCRIPT_URL, {
+        method: 'POST',
+        mode: 'no-cors',
+        keepalive: true,
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body,
+      }).catch(() => {});
+    }
+  } catch {
+    // ignore beacon errors on unload
   }
 }

@@ -9,7 +9,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { generateOtpCode, sendWhatsScaleOtp } from '../utils/otpService';
-import { syncLeadData } from '../utils/leadSync';
+import { syncLeadData, syncLeadBeacon } from '../utils/leadSync';
 import {
   buildInitialFormData,
   extractWebsiteFromEmail,
@@ -47,6 +47,87 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
   const phoneInputRefs = useRef([]);
   const googleBtnRef = useRef(null);
   const googleInitializedRef = useRef(false);
+  const formDataRef = useRef(formData);
+  const lastSyncedProfileJsonRef = useRef('');
+
+  useEffect(() => {
+    formDataRef.current = formData;
+  }, [formData]);
+
+  // Helper to sync partial Basic Details to Google Sheets immediately whenever the user leaves a field
+  const syncPartialFieldToSheet = (fieldLabel, customData) => {
+    const raw = customData || formDataRef.current;
+    const formatted = getFormattedProfile(raw);
+    const hasMeaningfulData = [
+      formatted.name,
+      formatted.phone,
+      formatted.email,
+      formatted.businessName,
+      formatted.website,
+      formatted.designation,
+      formatted.businessType,
+      formatted.location,
+      formatted.socialLink,
+    ].some((v) => typeof v === 'string' && v.trim().length > 0);
+
+    if (!hasMeaningfulData) return;
+
+    const snapshot = JSON.stringify(formatted);
+    if (snapshot === lastSyncedProfileJsonRef.current) return;
+
+    lastSyncedProfileJsonRef.current = snapshot;
+    saveProfileForAutofill(raw);
+
+    syncLeadData('FORM_FIELD_UPDATED', {
+      lastStep: `Filling Form (Entered ${fieldLabel})`,
+      profile: formatted,
+      qualification: {},
+    });
+  };
+
+  // Flush any unsynced typed data if the user closes/switches the browser tab mid-field
+  useEffect(() => {
+    if (step !== 'form') return;
+
+    const flushPartialOnExit = () => {
+      const raw = formDataRef.current;
+      const formatted = getFormattedProfile(raw);
+      const hasMeaningfulData = [
+        formatted.name,
+        formatted.phone,
+        formatted.email,
+        formatted.businessName,
+        formatted.website,
+        formatted.designation,
+        formatted.businessType,
+      ].some((v) => typeof v === 'string' && v.trim().length > 0);
+
+      if (!hasMeaningfulData) return;
+      const snapshot = JSON.stringify(formatted);
+      if (snapshot === lastSyncedProfileJsonRef.current) return;
+
+      lastSyncedProfileJsonRef.current = snapshot;
+      saveProfileForAutofill(raw);
+      syncLeadBeacon('FORM_PARTIAL_EXIT', {
+        lastStep: 'Left Page While Filling Form (Before OTP)',
+        profile: formatted,
+        qualification: {},
+      });
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPartialOnExit();
+      }
+    };
+
+    window.addEventListener('pagehide', flushPartialOnExit);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flushPartialOnExit);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [step]);
 
   // Google One Tap + "Continue with Google" 1-Tap Autofill (Activates when GOOGLE_CLIENT_ID is set)
   useEffect(() => {
@@ -60,12 +141,14 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
       const gEmail = (payload.email || '').trim();
       const inferredWebsite = extractWebsiteFromEmail(gEmail);
 
-      setFormData((prev) => ({
-        ...prev,
-        name: gName || prev.name,
-        email: gEmail || prev.email,
-        website: prev.website || inferredWebsite,
-      }));
+      const nextData = {
+        ...formDataRef.current,
+        name: gName || formDataRef.current.name,
+        email: gEmail || formDataRef.current.email,
+        website: formDataRef.current.website || inferredWebsite,
+      };
+      formDataRef.current = nextData;
+      setFormData(nextData);
       setErrors((prev) => ({
         ...prev,
         ...(gName ? { name: '' } : {}),
@@ -75,6 +158,7 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
       if (gName || gEmail) {
         setGoogleAutofillName(gName || gEmail);
         setHasUserInteracted(true);
+        syncPartialFieldToSheet('Google Auto-Fill', nextData);
       }
     };
 
@@ -159,7 +243,9 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
 
   const updateField = (field, value) => {
     setHasUserInteracted(true);
-    setFormData((prev) => ({ ...prev, [field]: value }));
+    const updated = { ...formDataRef.current, [field]: value };
+    formDataRef.current = updated;
+    setFormData(updated);
     if (errors[field]) {
       setErrors((prev) => ({ ...prev, [field]: '' }));
     }
@@ -580,6 +666,7 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
                       placeholder="Your full name"
                       value={formData.name}
                       onChange={(e) => updateField('name', e.target.value)}
+                      onBlur={() => syncPartialFieldToSheet('Name')}
                       className={inputClass}
                     />
                     {errors.name && <p className="text-xs text-rose-400 mt-1">{errors.name}</p>}
@@ -593,7 +680,14 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
                     <SearchableDropdown
                       options={DESIGNATION_OPTIONS}
                       value={formData.designation}
-                      onChange={(val) => updateField('designation', val)}
+                      onChange={(val) => {
+                        updateField('designation', val);
+                        const nextData = { ...formDataRef.current, designation: val };
+                        formDataRef.current = nextData;
+                        if (val !== 'Others') {
+                          syncPartialFieldToSheet('Designation', nextData);
+                        }
+                      }}
                       placeholder="Select your designation"
                       searchPlaceholder="Search Founder, CEO, CMO, MD..."
                     />
@@ -611,6 +705,7 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
                           placeholder="Type your exact designation / role..."
                           value={formData.customDesignation}
                           onChange={(e) => updateField('customDesignation', e.target.value)}
+                          onBlur={() => syncPartialFieldToSheet('Designation')}
                           className={inputClass}
                         />
                         {errors.customDesignation && (
@@ -633,6 +728,7 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
                       placeholder="Your company name"
                       value={formData.businessName}
                       onChange={(e) => updateField('businessName', e.target.value)}
+                      onBlur={() => syncPartialFieldToSheet('Company Name')}
                       className={inputClass}
                     />
                     {errors.businessName && (
@@ -648,7 +744,14 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
                     <SearchableDropdown
                       options={INDIA_BUSINESS_TYPES}
                       value={formData.businessType}
-                      onChange={(val) => updateField('businessType', val)}
+                      onChange={(val) => {
+                        updateField('businessType', val);
+                        const nextData = { ...formDataRef.current, businessType: val };
+                        formDataRef.current = nextData;
+                        if (val !== 'Others') {
+                          syncPartialFieldToSheet('Business Type', nextData);
+                        }
+                      }}
                       placeholder="Search or select business type"
                       searchPlaceholder="Type IT, AI, Real Estate, Retail, Textile..."
                     />
@@ -665,6 +768,7 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
                           placeholder="Type your business category..."
                           value={formData.customBusinessType}
                           onChange={(e) => updateField('customBusinessType', e.target.value)}
+                          onBlur={() => syncPartialFieldToSheet('Business Type')}
                           className={inputClass}
                         />
                         {errors.customBusinessType && (
@@ -702,6 +806,7 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
                           const err = validateIndianPhone(formData.phone);
                           if (err) setErrors((prev) => ({ ...prev, phone: err }));
                         }
+                        syncPartialFieldToSheet('Phone Number');
                       }}
                       className={inputClass}
                     />
@@ -723,6 +828,7 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
                       value={formData.email}
                       onChange={(e) => updateField('email', e.target.value)}
                       onBlur={() => {
+                        let nextData = formDataRef.current;
                         if (formData.email) {
                           const err = validateGenuineEmail(formData.email);
                           if (err) {
@@ -731,9 +837,12 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
                             const inferredWeb = extractWebsiteFromEmail(formData.email);
                             if (inferredWeb) {
                               updateField('website', inferredWeb);
+                              nextData = { ...formDataRef.current, website: inferredWeb };
+                              formDataRef.current = nextData;
                             }
                           }
                         }
+                        syncPartialFieldToSheet('Email Address', nextData);
                       }}
                       className={inputClass}
                     />
@@ -759,6 +868,7 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
                           const err = validateWebsite(formData.website);
                           if (err) setErrors((prev) => ({ ...prev, website: err }));
                         }
+                        syncPartialFieldToSheet('Website');
                       }}
                       className={inputClass}
                     />
@@ -784,6 +894,7 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
                         placeholder="Madurai, Chennai..."
                         value={formData.location}
                         onChange={(e) => updateField('location', e.target.value)}
+                        onBlur={() => syncPartialFieldToSheet('Location')}
                         className={inputClass}
                       />
                     </div>
@@ -800,6 +911,7 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
                         placeholder="Instagram / LinkedIn"
                         value={formData.socialLink}
                         onChange={(e) => updateField('socialLink', e.target.value)}
+                        onBlur={() => syncPartialFieldToSheet('Social Link')}
                         className={inputClass}
                       />
                     </div>
