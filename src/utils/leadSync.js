@@ -63,12 +63,18 @@ export async function syncLeadData(stage, payload) {
   const profile = payload?.profile || {};
   const qualification = payload?.qualification || {};
 
-  if (stage === 'FORM_STEP_1_BUSINESS_COMPLETED') {
+  if (
+    stage === 'FORM_STEP_1_BUSINESS' ||
+    stage === 'FORM_STEP_1_BUSINESS_COMPLETED'
+  ) {
     trackGAEvent('form_step_1_completed', {
       business_type: profile.businessType || '',
       designation: profile.designation || '',
     });
-  } else if (stage === 'FORM_SUBMITTED_OTP_PENDING') {
+  } else if (
+    stage === 'FORM_SUBMITTED_OTP_SENT' ||
+    stage === 'FORM_SUBMITTED_OTP_PENDING'
+  ) {
     trackMetaPixelEvent('InitiateCheckout', {
       content_name: 'Onboarding Form Submitted (OTP Pending)',
       business_type: profile.businessType || '',

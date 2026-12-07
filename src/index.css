@@ -11,6 +11,18 @@
   h1, h2, h3, h4, .font-display {
     font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
   }
+
+  /* Keep browser-autofilled inputs matching our sleek black & gold dark theme */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  input:-webkit-autofill:active {
+    -webkit-box-shadow: 0 0 0 1000px #000000 inset !important;
+    -webkit-text-fill-color: #ffffff !important;
+    caret-color: #d39c12 !important;
+    border-color: rgba(211, 156, 18, 0.55) !important;
+    transition: background-color 9999s ease-in-out 0s;
+  }
 }
 
 /* Hide scrollbars inside the chat while keeping smooth scrolling */

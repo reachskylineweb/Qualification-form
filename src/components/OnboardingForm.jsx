@@ -6,9 +6,16 @@ import {
   ShieldCheck,
   RefreshCw,
   MessageCircle,
+  Sparkles,
 } from 'lucide-react';
 import { generateOtpCode, sendWhatsScaleOtp } from '../utils/otpService';
 import { syncLeadData } from '../utils/leadSync';
+import {
+  buildInitialFormData,
+  extractWebsiteFromEmail,
+  saveProfileForAutofill,
+} from '../utils/prefill';
+import { GOOGLE_CLIENT_ID, decodeGoogleJwt } from '../utils/googleAuth';
 import {
   DESIGNATION_OPTIONS,
   INDIA_BUSINESS_TYPES,
@@ -24,21 +31,11 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
   // Mobile-only (< md) 2-page split so each page fits on 1 mobile screen without scrolling
   const [mobileFormPage, setMobileFormPage] = useState(1);
 
-  const [formData, setFormData] = useState({
-    name: initialData?.name || '',
-    designation: initialData?.designation || '',
-    customDesignation: initialData?.customDesignation || '',
-    businessName: initialData?.businessName || '',
-    businessType: initialData?.businessType || '',
-    customBusinessType: initialData?.customBusinessType || '',
-    phone: initialData?.phone || '',
-    email: initialData?.email || '',
-    location: initialData?.location || '',
-    website: initialData?.website || '',
-    socialLink: initialData?.socialLink || '',
-  });
+  const [formData, setFormData] = useState(() => buildInitialFormData(initialData));
 
   const [errors, setErrors] = useState({});
+  const [googleAutofillName, setGoogleAutofillName] = useState('');
+  const [hasUserInteracted, setHasUserInteracted] = useState(false);
 
   // WhatsApp OTP States (Email OTP Removed)
   const [isSendingOtp, setIsSendingOtp] = useState(false);
@@ -48,6 +45,92 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
   const [resendTimer, setResendTimer] = useState(0);
 
   const phoneInputRefs = useRef([]);
+  const googleBtnRef = useRef(null);
+  const googleInitializedRef = useRef(false);
+
+  // Google One Tap + "Continue with Google" 1-Tap Autofill (Activates when GOOGLE_CLIENT_ID is set)
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID || showIntro || step !== 'form') return;
+
+    const handleGoogleCredential = (response) => {
+      const payload = decodeGoogleJwt(response?.credential || '');
+      if (!payload) return;
+
+      const gName = (payload.name || '').trim();
+      const gEmail = (payload.email || '').trim();
+      const inferredWebsite = extractWebsiteFromEmail(gEmail);
+
+      setFormData((prev) => ({
+        ...prev,
+        name: gName || prev.name,
+        email: gEmail || prev.email,
+        website: prev.website || inferredWebsite,
+      }));
+      setErrors((prev) => ({
+        ...prev,
+        ...(gName ? { name: '' } : {}),
+        ...(gEmail ? { email: '' } : {}),
+        ...(inferredWebsite ? { website: '' } : {}),
+      }));
+      if (gName || gEmail) {
+        setGoogleAutofillName(gName || gEmail);
+        setHasUserInteracted(true);
+      }
+    };
+
+    let attempts = 0;
+    const initGoogle = () => {
+      const gsi = window.google?.accounts?.id;
+      if (!gsi) {
+        if (attempts < 25) {
+          attempts += 1;
+          timerId = setTimeout(initGoogle, 200);
+        }
+        return;
+      }
+
+      if (!googleInitializedRef.current) {
+        gsi.initialize({
+          client_id: GOOGLE_CLIENT_ID,
+          callback: handleGoogleCredential,
+          auto_select: false,
+          cancel_on_tap_outside: true,
+          use_fedcm_for_prompt: true,
+        });
+        googleInitializedRef.current = true;
+      }
+
+      if (googleBtnRef.current) {
+        googleBtnRef.current.innerHTML = '';
+        gsi.renderButton(googleBtnRef.current, {
+          theme: 'filled_black',
+          size: 'medium',
+          shape: 'pill',
+          text: 'continue_with',
+          width: 240,
+        });
+      }
+
+      // Trigger automatic Google One Tap slide-down prompt for first-time visitors
+      if (!formData.email) {
+        try {
+          gsi.prompt();
+        } catch {
+          // ignore if prompt suppressed by browser cooldown
+        }
+      }
+    };
+
+    let timerId = setTimeout(initGoogle, 120);
+    return () => {
+      clearTimeout(timerId);
+      try {
+        window.google?.accounts?.id?.cancel();
+      } catch {
+        // ignore
+      }
+    };
+  }, [showIntro, step]);
 
   useEffect(() => {
     if (!showIntro) return;
@@ -65,16 +148,17 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
     return () => clearInterval(interval);
   }, [resendTimer]);
 
-  // Notify parent App whenever the user starts typing any field or enters OTP stage
+  // Notify parent App whenever the user actively edits any field or enters OTP stage
   useEffect(() => {
     if (!onDirtyChange) return;
     const hasAnyValue = Object.values(formData).some(
       (val) => typeof val === 'string' && val.trim().length > 0
     );
-    onDirtyChange(hasAnyValue || step === 'whatsapp_otp');
-  }, [formData, step, onDirtyChange]);
+    onDirtyChange((hasUserInteracted && hasAnyValue) || step === 'whatsapp_otp');
+  }, [formData, step, hasUserInteracted, onDirtyChange]);
 
   const updateField = (field, value) => {
+    setHasUserInteracted(true);
     setFormData((prev) => ({ ...prev, [field]: value }));
     if (errors[field]) {
       setErrors((prev) => ({ ...prev, [field]: '' }));
@@ -136,6 +220,7 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
 
   const handleMobileNext = () => {
     if (validateMobileStep1()) {
+      saveProfileForAutofill(formData);
       setMobileFormPage(2);
       // Track Step 1 of Mobile Form immediately
       syncLeadData('FORM_STEP_1_BUSINESS', {
@@ -218,6 +303,7 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
 
   // Send WhatsApp OTP Only — Open OTP Screen Immediately so user never waits on the form!
   const triggerWhatsAppOtp = async () => {
+    saveProfileForAutofill(formData);
     setIsSendingOtp(true);
     setOtpError('');
 
@@ -430,9 +516,29 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
 
             <form
               onSubmit={handleSubmit}
+              autoComplete="on"
               className="flex-1 md:flex-initial flex flex-col justify-between rounded-2xl md:rounded-xl bg-[#0c0c0c] border border-[#d39c12]/35 p-5 sm:p-8 shadow-[0_0_40px_-15px_rgba(211,156,18,0.2)]"
             >
               <div>
+                {/* Optional Google 1-Tap Quick Autofill Bar (Only visible when GOOGLE_CLIENT_ID is configured) */}
+                {GOOGLE_CLIENT_ID && (
+                  <div className="mb-4 pb-3.5 border-b border-[#d39c12]/20 flex flex-wrap items-center justify-between gap-2.5">
+                    {googleAutofillName ? (
+                      <div className="inline-flex items-center gap-1.5 text-xs text-[#d39c12] font-medium">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Auto-filled Name &amp; Email via Google ({googleAutofillName})</span>
+                      </div>
+                    ) : (
+                      <>
+                        <span className="text-xs text-neutral-400">
+                          Quick fill your Name &amp; Email in 1 tap:
+                        </span>
+                        <div ref={googleBtnRef} className="min-h-[32px] flex items-center" />
+                      </>
+                    )}
+                  </div>
+                )}
+
                 {/* Mobile-Only (< md) Step Progress Indicator */}
                 <div className="md:hidden mb-5">
                   <div className="flex items-center justify-between text-xs font-medium mb-2">
@@ -463,11 +569,14 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
                   >
                   {/* Name */}
                   <div>
-                    <label className="block text-xs text-neutral-300 mb-1.5">
+                    <label htmlFor="rs-name" className="block text-xs text-neutral-300 mb-1.5">
                       Name <span className="text-[#d39c12]">*</span>
                     </label>
                     <input
+                      id="rs-name"
+                      name="name"
                       type="text"
+                      autoComplete="name"
                       placeholder="Your full name"
                       value={formData.name}
                       onChange={(e) => updateField('name', e.target.value)}
@@ -495,7 +604,10 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
                     {formData.designation === 'Others' && (
                       <div className="mt-2.5">
                         <input
+                          id="rs-custom-designation"
+                          name="organization-title"
                           type="text"
+                          autoComplete="organization-title"
                           placeholder="Type your exact designation / role..."
                           value={formData.customDesignation}
                           onChange={(e) => updateField('customDesignation', e.target.value)}
@@ -510,11 +622,14 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
 
                   {/* Company / Business Name */}
                   <div>
-                    <label className="block text-xs text-neutral-300 mb-1.5">
+                    <label htmlFor="rs-organization" className="block text-xs text-neutral-300 mb-1.5">
                       Company / Business Name <span className="text-[#d39c12]">*</span>
                     </label>
                     <input
+                      id="rs-organization"
+                      name="organization"
                       type="text"
+                      autoComplete="organization"
                       placeholder="Your company name"
                       value={formData.businessName}
                       onChange={(e) => updateField('businessName', e.target.value)}
@@ -544,6 +659,8 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
                     {formData.businessType === 'Others' && (
                       <div className="mt-2.5">
                         <input
+                          id="rs-custom-business-type"
+                          name="customBusinessType"
                           type="text"
                           placeholder="Type your business category..."
                           value={formData.customBusinessType}
@@ -568,11 +685,15 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
                 >
                   {/* Phone */}
                   <div>
-                    <label className="block text-xs text-neutral-300 mb-1.5">
+                    <label htmlFor="rs-phone" className="block text-xs text-neutral-300 mb-1.5">
                       WhatsApp / Phone Number <span className="text-[#d39c12]">*</span>
                     </label>
                     <input
+                      id="rs-phone"
+                      name="tel"
                       type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
                       placeholder="10-digit mobile number (e.g. 98765 43210)"
                       value={formData.phone}
                       onChange={(e) => updateField('phone', e.target.value)}
@@ -589,18 +710,29 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
 
                   {/* Email */}
                   <div>
-                    <label className="block text-xs text-neutral-300 mb-1.5">
+                    <label htmlFor="rs-email" className="block text-xs text-neutral-300 mb-1.5">
                       Email Address <span className="text-[#d39c12]">*</span>
                     </label>
                     <input
+                      id="rs-email"
+                      name="email"
                       type="email"
+                      inputMode="email"
+                      autoComplete="email"
                       placeholder="you@company.com"
                       value={formData.email}
                       onChange={(e) => updateField('email', e.target.value)}
                       onBlur={() => {
                         if (formData.email) {
                           const err = validateGenuineEmail(formData.email);
-                          if (err) setErrors((prev) => ({ ...prev, email: err }));
+                          if (err) {
+                            setErrors((prev) => ({ ...prev, email: err }));
+                          } else if (!formData.website.trim()) {
+                            const inferredWeb = extractWebsiteFromEmail(formData.email);
+                            if (inferredWeb) {
+                              updateField('website', inferredWeb);
+                            }
+                          }
                         }
                       }}
                       className={inputClass}
@@ -610,11 +742,15 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
 
                   {/* Website (Required with 360-degree audit note) */}
                   <div>
-                    <label className="block text-xs text-neutral-300 mb-1">
+                    <label htmlFor="rs-website" className="block text-xs text-neutral-300 mb-1">
                       Website <span className="text-[#d39c12]">*</span>
                     </label>
                     <input
+                      id="rs-website"
+                      name="url"
                       type="text"
+                      inputMode="url"
+                      autoComplete="url"
                       placeholder="https://yourwebsite.com"
                       value={formData.website}
                       onChange={(e) => updateField('website', e.target.value)}
@@ -637,11 +773,14 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
                   {/* Location (Optional) & Social Link (Optional) */}
                   <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                     <div>
-                      <label className="block text-xs text-neutral-300 mb-1.5">
+                      <label htmlFor="rs-location" className="block text-xs text-neutral-300 mb-1.5">
                         Location <span className="text-neutral-500">(Optional)</span>
                       </label>
                       <input
+                        id="rs-location"
+                        name="address-level2"
                         type="text"
+                        autoComplete="address-level2"
                         placeholder="Madurai, Chennai..."
                         value={formData.location}
                         onChange={(e) => updateField('location', e.target.value)}
@@ -650,11 +789,14 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
                     </div>
 
                     <div>
-                      <label className="block text-xs text-neutral-300 mb-1.5">
+                      <label htmlFor="rs-social" className="block text-xs text-neutral-300 mb-1.5">
                         Social Link <span className="text-neutral-500">(Optional)</span>
                       </label>
                       <input
+                        id="rs-social"
+                        name="social"
                         type="text"
+                        autoComplete="off"
                         placeholder="Instagram / LinkedIn"
                         value={formData.socialLink}
                         onChange={(e) => updateField('socialLink', e.target.value)}
