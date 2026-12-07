@@ -107,7 +107,7 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
           size: 'medium',
           shape: 'pill',
           text: 'continue_with',
-          width: 240,
+          width: 220,
         });
       }
 
@@ -522,15 +522,15 @@ export default function OnboardingForm({ initialData, onComplete, onDirtyChange 
               <div>
                 {/* Optional Google 1-Tap Quick Autofill Bar (Only visible when GOOGLE_CLIENT_ID is configured) */}
                 {GOOGLE_CLIENT_ID && (
-                  <div className="mb-4 pb-3.5 border-b border-[#d39c12]/20 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="mb-3 pb-2.5 sm:mb-4 sm:pb-3.5 border-b border-[#d39c12]/20 flex flex-wrap items-center justify-center sm:justify-between gap-2">
                     {googleAutofillName ? (
                       <div className="inline-flex items-center gap-1.5 text-xs text-[#d39c12] font-medium">
-                        <Sparkles className="w-3.5 h-3.5" />
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
                         <span>Auto-filled Name &amp; Email via Google ({googleAutofillName})</span>
                       </div>
                     ) : (
                       <>
-                        <span className="text-xs text-neutral-400">
+                        <span className="hidden sm:inline text-xs text-neutral-400">
                           Quick fill your Name &amp; Email in 1 tap:
                         </span>
                         <div ref={googleBtnRef} className="min-h-[32px] flex items-center" />

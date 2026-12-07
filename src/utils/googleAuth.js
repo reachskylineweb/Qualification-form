@@ -1,7 +1,8 @@
 // Google Identity Services (Google One Tap + Continue with Google)
 // Paste your free Google Cloud OAuth 2.0 Web Client ID below (or set VITE_GOOGLE_CLIENT_ID in .env)
 export const GOOGLE_CLIENT_ID =
-  import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
+  import.meta.env.VITE_GOOGLE_CLIENT_ID ||
+  '942951812686-0f3ukssi9bo0m0o15jb2v0qod0981ar9.apps.googleusercontent.com';
 
 /**
  * Safely decodes the JWT credential returned by Google Identity Services
