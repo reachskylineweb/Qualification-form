@@ -45,10 +45,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 
     header('Content-Type: application/json');
     http_response_code(200);
+    $debugOut = null;
+    if (!empty($_GET['debug']) && ($_GET['token'] ?? '') === WA_VERIFY_TOKEN) {
+        $logFile = SESSIONS_DIR . '/webhook_debug.log';
+        $debugOut = file_exists($logFile) ? array_slice(file($logFile, FILE_IGNORE_NEW_LINES), -20) : [];
+    }
     echo json_encode([
         'ok' => true,
         'service' => 'Reach Skyline WhatsApp Qualification Funnel Webhook',
         'verify_token_ready' => true,
+        'mbstring' => function_exists('mb_strlen'),
+        'debug_log' => $debugOut,
     ]);
     exit;
 }
@@ -162,7 +169,7 @@ switch ($step) {
 
     // --- STEP 1: COMPANY / BUSINESS NAME ---
     case 'ask_company':
-        if (mb_strlen($userText) < 2) {
+        if (safeStrLen($userText) < 2) {
             sendWhatsAppText($activePhoneNumberId, $fromPhone, "Please reply with your *Company / Business Name* so we can continue.");
             break;
         }
@@ -201,7 +208,7 @@ switch ($step) {
         break;
 
     case 'ask_role_custom':
-        if (mb_strlen($userText) < 2) {
+        if (safeStrLen($userText) < 2) {
             sendWhatsAppText($activePhoneNumberId, $fromPhone, "Please type your *Role / Designation* so we can proceed.");
             break;
         }
@@ -572,7 +579,7 @@ function sendQuestion($phoneNumberId, $to, $stepId, $session, $reaction = '') {
                 'type' => 'reply',
                 'reply' => [
                     'id' => $opt['id'],
-                    'title' => mb_substr($opt['title'], 0, 20),
+                    'title' => safeSubStr($opt['title'], 0, 20),
                 ],
             ];
         }
@@ -582,10 +589,10 @@ function sendQuestion($phoneNumberId, $to, $stepId, $session, $reaction = '') {
         foreach ($q['options'] as $opt) {
             $row = [
                 'id' => $opt['id'],
-                'title' => mb_substr($opt['title'], 0, 24),
+                'title' => safeSubStr($opt['title'], 0, 24),
             ];
             if (!empty($opt['desc'])) {
-                $row['description'] = mb_substr($opt['desc'], 0, 72);
+                $row['description'] = safeSubStr($opt['desc'], 0, 72);
             }
             $rows[] = $row;
         }
@@ -677,10 +684,10 @@ function sendWhatsAppList($phoneNumberId, $to, $bodyText, $buttonLabel, $section
             'type' => 'list',
             'body' => ['text' => $bodyText],
             'action' => [
-                'button' => mb_substr($buttonLabel, 0, 20),
+                'button' => safeSubStr($buttonLabel, 0, 20),
                 'sections' => [
                     [
-                        'title' => mb_substr($sectionTitle, 0, 24),
+                        'title' => safeSubStr($sectionTitle, 0, 24),
                         'rows' => $rows,
                     ],
                 ],
@@ -806,6 +813,25 @@ function findMatchedOption($options, $selectedId, $userText) {
         }
     }
     return null;
+}
+
+function safeStrLen($str) {
+    if (function_exists('mb_strlen')) {
+        return mb_strlen($str, 'UTF-8');
+    }
+    $chars = preg_split('//u', (string)$str, -1, PREG_SPLIT_NO_EMPTY);
+    return is_array($chars) ? count($chars) : strlen((string)$str);
+}
+
+function safeSubStr($str, $start, $length) {
+    if (function_exists('mb_substr')) {
+        return mb_substr($str, $start, $length, 'UTF-8');
+    }
+    $chars = preg_split('//u', (string)$str, -1, PREG_SPLIT_NO_EMPTY);
+    if (is_array($chars)) {
+        return implode('', array_slice($chars, $start, $length));
+    }
+    return substr((string)$str, $start, $length);
 }
 
 function logWebhookDebug($msg) {
