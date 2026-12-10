@@ -1,0 +1,46 @@
+<?php
+/**
+ * Reach Skyline — Shared WhatsApp Cloud API Configuration
+ * Included by whatsapp-webhook.php and wa-inbox.php
+ */
+
+if (!defined('WA_PHONE_NUMBER_ID')) {
+    // Current Verified Test Number (+1 555-653-0558). Replace with your Telecalling Phone Number ID when live.
+    define('WA_PHONE_NUMBER_ID', '1417335641471089');
+}
+
+if (!defined('WA_ACCESS_TOKEN')) {
+    // Permanent Never-Expiring System User Token (Reachskyline bot)
+    define('WA_ACCESS_TOKEN', 'EAAUdi2Mi71gBTPlFfJI2HfKjOULzqJEjq5qzdB7cgZBjr199WlBJvx1zkPNbLgPRTRbKg3oQh1u03OCE6uh5P5fF0VN6sneUvy1dXvI68Wm1IjwD9PlEAwqdSIXS1BLqZA8BdYp1dY4SeUJAcAZC4PswSjcRW2ZBDZBtDuQktTE4SFJUn02B42xIPik49BwZDZD');
+}
+
+if (!defined('WA_VERIFY_TOKEN')) {
+    define('WA_VERIFY_TOKEN', 'reachskyline_wa_verify');
+}
+
+if (!defined('WA_GRAPH_VERSION')) {
+    define('WA_GRAPH_VERSION', 'v22.0');
+}
+
+if (!defined('WA_INBOX_PASSWORD')) {
+    // Password for https://reachskyline.com/chat-session/wa-inbox.php
+    define('WA_INBOX_PASSWORD', 'ReachSkyline@2026');
+}
+
+if (!defined('GOOGLE_SCRIPT_URL')) {
+    define('GOOGLE_SCRIPT_URL', 'https://script.google.com/macros/s/AKfycbzjth78Lv6IjzgOBdlELbS3LnWMGKlY6rSzIoUjpRV7t-wSqekiDpyJOHM_eVOno9Tfng/exec');
+}
+
+if (!defined('GOOGLE_CALENDAR_BOOKING_URL')) {
+    define('GOOGLE_CALENDAR_BOOKING_URL', 'https://calendar.google.com/calendar/u/0/appointments/schedules/AcZssZ0y5aksSw_dtsMEvXCJePanowkKq21cmcnfk82DJJalPPuPHV9neYrUhcdj2f5R_KadDyoHcX-z');
+}
+
+if (!defined('SESSIONS_DIR')) {
+    define('SESSIONS_DIR', __DIR__ . '/wa_sessions');
+}
+
+if (!is_dir(SESSIONS_DIR)) {
+    @mkdir(SESSIONS_DIR, 0755, true);
+    @file_put_contents(SESSIONS_DIR . '/.htaccess', "Order deny,allow\nDeny from all\n");
+}
+?>

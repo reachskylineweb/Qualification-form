@@ -14,21 +14,7 @@
  */
 
 // ==================== CONFIGURATION ====================
-define('WA_PHONE_NUMBER_ID', '1417335641471089'); // Verified Test Number: +1 555-653-0558 (WABA: 1903565954105592)
-define('WA_ACCESS_TOKEN', 'EAAUdi2Mi71gBTLR32AWIFjxkaq8sf8xGJJUPvz4nAWquAls0wgqKPsoeb3OllQDlzVYXFXMsKiNo35PzVV5ZCqbyJQtqSBVQX3vOkhYFPNrYcL95Q9xpDdqapwWtUny6yjJEEM7FLVeJEx5ugbfeuSRgmSfqHIzPEXFOuAm0A9ZB64AjTYQNPLB35GjSzte26Qt0eZBvoiL9CZADw2gsSmgkbrTFBMeqIKn1n9oEVPkBXbIFV5ETOQ2clqiZBXZA7ArQsozEUpgtcfJJCWjPzc');
-define('WA_VERIFY_TOKEN', 'reachskyline_wa_verify');
-define('WA_GRAPH_VERSION', 'v22.0');
-
-define('GOOGLE_SCRIPT_URL', 'https://script.google.com/macros/s/AKfycbzjth78Lv6IjzgOBdlELbS3LnWMGKlY6rSzIoUjpRV7t-wSqekiDpyJOHM_eVOno9Tfng/exec');
-define('GOOGLE_CALENDAR_BOOKING_URL', 'https://calendar.google.com/calendar/u/0/appointments/schedules/AcZssZ0y5aksSw_dtsMEvXCJePanowkKq21cmcnfk82DJJalPPuPHV9neYrUhcdj2f5R_KadDyoHcX-z');
-
-define('SESSIONS_DIR', __DIR__ . '/wa_sessions');
-
-// Ensure sessions directory exists & is protected from direct web access
-if (!is_dir(SESSIONS_DIR)) {
-    @mkdir(SESSIONS_DIR, 0755, true);
-    @file_put_contents(SESSIONS_DIR . '/.htaccess', "Order deny,allow\nDeny from all\n");
-}
+require_once __DIR__ . '/wa-config.php';
 
 // ==================== 1. WEBHOOK VERIFICATION (GET) ====================
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -131,23 +117,44 @@ if ($msgId && isset($session['last_msg_id']) && $session['last_msg_id'] === $msg
     exit;
 }
 $session['last_msg_id'] = $msgId;
+$session['phone_number_id'] = $activePhoneNumberId;
+$session['last_user_msg_at'] = time();
 if ($profileName && $profileName !== 'there') {
     $session['profile']['name'] = $profileName;
 }
+
+// Record incoming user message into chat history (for wa-inbox.php Live Inbox!)
+$incomingDisplay = $userText ?: ('[' . ($msgType ?: 'message') . ']');
+appendChatHistory($session, 'in', 'customer', $incomingDisplay);
 
 // Mark message as read (blue ticks)
 markMessageAsRead($activePhoneNumberId, $msgId);
 
 $lowerText = strtolower(trim($userText));
 
+// If team manually paused the bot for this customer in wa-inbox.php, log message & do NOT auto-reply
+if (!empty($session['bot_paused']) && !in_array($lowerText, ['restart', 'reset'], true)) {
+    saveSession($sessionFile, $session);
+    echo json_encode(['status' => 'bot_paused_logged']);
+    exit;
+}
+
 // Restart trigger (manual "restart"/"reset", or new greeting after completing previous session)
 if (
     in_array($lowerText, ['restart', 'reset', 'start over'], true) ||
     ($session['step'] === 'completed' && in_array($lowerText, ['hi', 'hello', 'hey', 'start'], true))
 ) {
+    $prevMessages = $session['messages'] ?? [];
     $session = createFreshSession($fromPhone, $profileName);
     $session['last_msg_id'] = $msgId;
+    $session['phone_number_id'] = $activePhoneNumberId;
+    $session['last_user_msg_at'] = time();
+    $session['messages'] = $prevMessages;
 }
+
+// Expose session ref for outgoing history logging
+$GLOBALS['ACTIVE_WA_SESSION'] = &$session;
+$GLOBALS['ACTIVE_WA_SESSION_FILE'] = $sessionFile;
 
 // ==================== 4. CONVERSATION STATE MACHINE ====================
 $firstName = explode(' ', trim($session['profile']['name'] ?: 'there'))[0];
@@ -636,6 +643,8 @@ function sendThankYouAndBooking($phoneNumberId, $to, $firstName, $bizName, $isSe
         // Fallback plain text link if CTA URL is unsupported on a test/legacy account
         if ($res['code'] < 200 || $res['code'] >= 300) {
             sendWhatsAppText($phoneNumberId, $to, $body . "\n\n📅 Book your slot here:\n" . GOOGLE_CALENDAR_BOOKING_URL);
+        } else {
+            recordOutgoingBotHistory($body, ['📅 Book Your 1-on-1 Slot (Link)']);
         }
     } else {
         $body = "Thank you for your time, *{$firstName}*! 🎉\n\n"
@@ -648,7 +657,7 @@ function sendThankYouAndBooking($phoneNumberId, $to, $firstName, $bizName, $isSe
 // ==================== META WHATSAPP CLOUD API CALLERS ====================
 
 function sendWhatsAppText($phoneNumberId, $to, $text) {
-    return callMetaGraphApi($phoneNumberId, [
+    $res = callMetaGraphApi($phoneNumberId, [
         'messaging_product' => 'whatsapp',
         'recipient_type' => 'individual',
         'to' => $to,
@@ -658,10 +667,12 @@ function sendWhatsAppText($phoneNumberId, $to, $text) {
             'body' => $text,
         ],
     ]);
+    recordOutgoingBotHistory($text, []);
+    return $res;
 }
 
 function sendWhatsAppButtons($phoneNumberId, $to, $bodyText, $buttons) {
-    return callMetaGraphApi($phoneNumberId, [
+    $res = callMetaGraphApi($phoneNumberId, [
         'messaging_product' => 'whatsapp',
         'recipient_type' => 'individual',
         'to' => $to,
@@ -672,10 +683,16 @@ function sendWhatsAppButtons($phoneNumberId, $to, $bodyText, $buttons) {
             'action' => ['buttons' => $buttons],
         ],
     ]);
+    $labels = [];
+    foreach ($buttons as $b) {
+        if (!empty($b['reply']['title'])) $labels[] = $b['reply']['title'];
+    }
+    recordOutgoingBotHistory($bodyText, $labels);
+    return $res;
 }
 
 function sendWhatsAppList($phoneNumberId, $to, $bodyText, $buttonLabel, $sectionTitle, $rows) {
-    return callMetaGraphApi($phoneNumberId, [
+    $res = callMetaGraphApi($phoneNumberId, [
         'messaging_product' => 'whatsapp',
         'recipient_type' => 'individual',
         'to' => $to,
@@ -694,6 +711,12 @@ function sendWhatsAppList($phoneNumberId, $to, $bodyText, $buttonLabel, $section
             ],
         ],
     ]);
+    $labels = [];
+    foreach ($rows as $r) {
+        if (!empty($r['title'])) $labels[] = $r['title'];
+    }
+    recordOutgoingBotHistory($bodyText, $labels);
+    return $res;
 }
 
 function markMessageAsRead($phoneNumberId, $msgId) {
@@ -764,8 +787,11 @@ function syncToGoogleSheet($session, $stage, $lastStep) {
 function createFreshSession($phone, $profileName) {
     return [
         'session_id' => 'wa_' . preg_replace('/\D/', '', $phone) . '_' . time(),
+        'phone_number_id' => WA_PHONE_NUMBER_ID,
         'step' => 'start',
+        'bot_paused' => false,
         'last_msg_id' => '',
+        'last_user_msg_at' => time(),
         'updated_at' => time(),
         'profile' => [
             'name' => $profileName ?: '',
@@ -779,7 +805,32 @@ function createFreshSession($phone, $profileName) {
             'socialLink' => '',
         ],
         'qualification' => [],
+        'messages' => [],
     ];
+}
+
+function appendChatHistory(&$session, $direction, $sender, $text, $options = []) {
+    if (!isset($session['messages']) || !is_array($session['messages'])) {
+        $session['messages'] = [];
+    }
+    $session['messages'][] = [
+        'dir' => $direction,     // 'in' | 'out'
+        'sender' => $sender,     // 'customer' | 'bot' | 'team'
+        'text' => $text,
+        'options' => $options,
+        'ts' => time(),
+    ];
+    // Keep last 200 messages per conversation so JSON stays super fast
+    if (count($session['messages']) > 200) {
+        $session['messages'] = array_slice($session['messages'], -200);
+    }
+}
+
+function recordOutgoingBotHistory($text, $options = []) {
+    if (isset($GLOBALS['ACTIVE_WA_SESSION']) && isset($GLOBALS['ACTIVE_WA_SESSION_FILE'])) {
+        appendChatHistory($GLOBALS['ACTIVE_WA_SESSION'], 'out', 'bot', $text, $options);
+        saveSession($GLOBALS['ACTIVE_WA_SESSION_FILE'], $GLOBALS['ACTIVE_WA_SESSION']);
+    }
 }
 
 function loadSession($file, $phone, $profileName) {
