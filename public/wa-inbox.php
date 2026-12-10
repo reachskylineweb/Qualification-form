@@ -40,40 +40,108 @@ if (isset($_GET['api'])) {
     $apiAction = $_GET['api'];
 
     if ($apiAction === 'chats') {
-        $chats = [];
+        $searchQ = strtolower(trim($_GET['q'] ?? ''));
+        $limit = 150;
         $files = glob(SESSIONS_DIR . '/*.json') ?: [];
+        $totalLeads = count($files);
+
+        // Sort files by modified time DESC first so we only read the newest sessions when not searching!
+        usort($files, function ($a, $b) {
+            return (@filemtime($b) ?: 0) <=> (@filemtime($a) ?: 0);
+        });
+
+        $chats = [];
         foreach ($files as $file) {
+            if ($searchQ === '' && count($chats) >= $limit) {
+                break;
+            }
             $data = json_decode(@file_get_contents($file), true);
             if (!is_array($data) || empty($data['profile']['phone'])) continue;
-            $phoneKey = preg_replace('/\D/', '', $data['profile']['phone']);
+
+            $phone = (string)$data['profile']['phone'];
+            $name = (string)($data['profile']['name'] ?: $phone);
+            $bizName = (string)($data['profile']['businessName'] ?? '');
+            $designation = (string)($data['profile']['designation'] ?? '');
+
+            if ($searchQ !== '') {
+                $haystack = strtolower($name . ' ' . $bizName . ' ' . $designation . ' ' . $phone);
+                if (strpos($haystack, $searchQ) === false) {
+                    continue;
+                }
+            }
+
+            $phoneKey = preg_replace('/\D/', '', $phone);
             $messages = is_array($data['messages'] ?? null) ? $data['messages'] : [];
             $lastMsg = !empty($messages) ? $messages[count($messages) - 1] : null;
             $lastUserAt = (int)($data['last_user_msg_at'] ?? ($data['updated_at'] ?? 0));
             $windowSecondsLeft = max(0, ($lastUserAt + 86400) - time());
 
+            // Lightweight summary ONLY — full messages are loaded on-demand via ?api=chat&phone=...
             $chats[] = [
                 'phone_key' => $phoneKey,
-                'phone' => $data['profile']['phone'],
-                'name' => $data['profile']['name'] ?: $data['profile']['phone'],
-                'businessName' => $data['profile']['businessName'] ?? '',
-                'designation' => $data['profile']['designation'] ?? '',
+                'phone' => $phone,
+                'name' => $name,
+                'businessName' => $bizName,
+                'designation' => $designation,
                 'step' => $data['step'] ?? 'start',
                 'bot_paused' => !empty($data['bot_paused']),
-                'updated_at' => (int)($data['updated_at'] ?? filemtime($file)),
+                'updated_at' => (int)($data['updated_at'] ?? (@filemtime($file) ?: 0)),
                 'window_seconds_left' => $windowSecondsLeft,
-                'profile' => $data['profile'] ?? [],
-                'qualification' => $data['qualification'] ?? [],
-                'last_message' => $lastMsg ? $lastMsg['text'] : ('Step: ' . ($data['step'] ?? 'start')),
+                'last_message' => $lastMsg ? mb_strimwidth_safe($lastMsg['text'], 90) : ('Step: ' . ($data['step'] ?? 'start')),
                 'last_dir' => $lastMsg ? $lastMsg['dir'] : 'in',
-                'messages' => $messages,
+                'message_count' => count($messages),
             ];
+
+            if ($searchQ !== '' && count($chats) >= $limit) {
+                break;
+            }
         }
 
         usort($chats, function ($a, $b) {
             return $b['updated_at'] <=> $a['updated_at'];
         });
 
-        echo json_encode(['ok' => true, 'chats' => $chats, 'server_time' => time()]);
+        echo json_encode([
+            'ok' => true,
+            'total_leads' => $totalLeads,
+            'chats' => $chats,
+            'server_time' => time(),
+        ]);
+        exit;
+    }
+
+    if ($apiAction === 'chat') {
+        $phoneKey = preg_replace('/\D/', '', $_GET['phone'] ?? '');
+        $file = SESSIONS_DIR . '/' . $phoneKey . '.json';
+        if (!$phoneKey || !file_exists($file)) {
+            echo json_encode(['ok' => false, 'error' => 'Chat not found']);
+            exit;
+        }
+        $data = json_decode(@file_get_contents($file), true);
+        if (!is_array($data)) {
+            echo json_encode(['ok' => false, 'error' => 'Invalid session']);
+            exit;
+        }
+        $lastUserAt = (int)($data['last_user_msg_at'] ?? ($data['updated_at'] ?? 0));
+        $windowSecondsLeft = max(0, ($lastUserAt + 86400) - time());
+
+        echo json_encode([
+            'ok' => true,
+            'chat' => [
+                'phone_key' => $phoneKey,
+                'phone' => $data['profile']['phone'] ?? $phoneKey,
+                'name' => ($data['profile']['name'] ?? '') ?: ($data['profile']['phone'] ?? $phoneKey),
+                'businessName' => $data['profile']['businessName'] ?? '',
+                'designation' => $data['profile']['designation'] ?? '',
+                'step' => $data['step'] ?? 'start',
+                'bot_paused' => !empty($data['bot_paused']),
+                'updated_at' => (int)($data['updated_at'] ?? (@filemtime($file) ?: 0)),
+                'window_seconds_left' => $windowSecondsLeft,
+                'profile' => $data['profile'] ?? [],
+                'qualification' => $data['qualification'] ?? [],
+                'messages' => is_array($data['messages'] ?? null) ? $data['messages'] : [],
+            ],
+        ]);
         exit;
     }
 
@@ -139,6 +207,16 @@ if (isset($_GET['api'])) {
 
     echo json_encode(['ok' => false, 'error' => 'Unknown API action']);
     exit;
+}
+
+function mb_strimwidth_safe($str, $maxLen = 90) {
+    $clean = trim(preg_replace('/\s+/', ' ', (string)$str));
+    if (function_exists('mb_strlen') && function_exists('mb_substr')) {
+        return mb_strlen($clean, 'UTF-8') > $maxLen
+            ? mb_substr($clean, 0, $maxLen - 1, 'UTF-8') . '…'
+            : $clean;
+    }
+    return strlen($clean) > $maxLen ? substr($clean, 0, $maxLen - 1) . '…' : $clean;
 }
 
 function sendManualWhatsAppMessage($phoneNumberId, $to, $text) {
@@ -610,8 +688,11 @@ function sendManualWhatsAppMessage($phoneNumberId, $to, $text) {
 
   <script>
     let allChats = [];
+    let totalLeadsCount = 0;
     let activePhoneKey = null;
+    let activeChatDetail = null;
     let lastMessageCount = 0;
+    let searchDebounceTimer = null;
 
     const appRoot = document.getElementById('appRoot');
     const chatListEl = document.getElementById('chatList');
@@ -652,22 +733,15 @@ function sendManualWhatsAppMessage($phoneNumberId, $to, $text) {
     }
 
     function renderChatList() {
-      const q = (searchInput.value || '').trim().toLowerCase();
-      const filtered = allChats.filter(c =>
-        !q ||
-        (c.name || '').toLowerCase().includes(q) ||
-        (c.businessName || '').toLowerCase().includes(q) ||
-        (c.phone || '').toLowerCase().includes(q)
-      );
+      const displayTotal = totalLeadsCount || allChats.length;
+      leadCountEl.textContent = `${displayTotal} WhatsApp Lead${displayTotal === 1 ? '' : 's'}`;
 
-      leadCountEl.textContent = `${allChats.length} WhatsApp Lead${allChats.length === 1 ? '' : 's'}`;
-
-      if (!filtered.length) {
-        chatListEl.innerHTML = '<div style="padding:24px;text-align:center;color:#777;font-size:13px;">No WhatsApp chats yet.</div>';
+      if (!allChats.length) {
+        chatListEl.innerHTML = '<div style="padding:24px;text-align:center;color:#777;font-size:13px;">No matching WhatsApp chats found.</div>';
         return;
       }
 
-      chatListEl.innerHTML = filtered.map(c => {
+      chatListEl.innerHTML = allChats.map(c => {
         const isActive = c.phone_key === activePhoneKey;
         const badge = c.bot_paused
           ? '<span class="badge badge-paused">⏸ Bot Paused</span>'
@@ -690,8 +764,8 @@ function sendManualWhatsAppMessage($phoneNumberId, $to, $text) {
     }
 
     function renderActiveChat(scrollIfNew = false) {
-      const chat = allChats.find(c => c.phone_key === activePhoneKey);
-      if (!chat) return;
+      const chat = activeChatDetail;
+      if (!chat || chat.phone_key !== activePhoneKey) return;
 
       emptyState.style.display = 'none';
       activeChatWrap.style.display = 'flex';
@@ -766,13 +840,34 @@ function sendManualWhatsAppMessage($phoneNumberId, $to, $text) {
       }
     }
 
+    async function fetchSingleChat(phoneKey, forceScroll = false) {
+      if (!phoneKey) return;
+      try {
+        const res = await fetch(`wa-inbox.php?api=chat&phone=${encodeURIComponent(phoneKey)}`, { cache: 'no-store' });
+        if (res.status === 401) {
+          window.location.reload();
+          return;
+        }
+        const json = await res.json();
+        if (json.ok && json.chat && activePhoneKey === phoneKey) {
+          activeChatDetail = json.chat;
+          renderActiveChat(forceScroll);
+        }
+      } catch (err) {
+        // ignore transient polling error
+      }
+    }
+
     window.selectChat = function(phoneKey) {
       activePhoneKey = phoneKey;
       lastMessageCount = -1;
       sendStatus.textContent = '';
       appRoot.classList.add('chat-open');
+      emptyState.style.display = 'none';
+      activeChatWrap.style.display = 'flex';
+      messagesList.innerHTML = '<div style="text-align:center;color:#9a9a9a;font-size:13px;margin:auto;">Loading conversation...</div>';
       renderChatList();
-      renderActiveChat(true);
+      fetchSingleChat(phoneKey, true);
     };
 
     backBtn.addEventListener('click', () => {
@@ -784,9 +879,8 @@ function sendManualWhatsAppMessage($phoneNumberId, $to, $text) {
     });
 
     toggleBotBtn.addEventListener('click', async () => {
-      const chat = allChats.find(c => c.phone_key === activePhoneKey);
-      if (!chat) return;
-      const nextPaused = !chat.bot_paused;
+      if (!activeChatDetail) return;
+      const nextPaused = !activeChatDetail.bot_paused;
       const res = await fetch('wa-inbox.php?api=toggle_bot', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -794,7 +888,9 @@ function sendManualWhatsAppMessage($phoneNumberId, $to, $text) {
       });
       const json = await res.json();
       if (json.ok) {
-        chat.bot_paused = nextPaused;
+        activeChatDetail.bot_paused = nextPaused;
+        const summaryItem = allChats.find(c => c.phone_key === activePhoneKey);
+        if (summaryItem) summaryItem.bot_paused = nextPaused;
         renderChatList();
         renderActiveChat(false);
       }
@@ -815,7 +911,7 @@ function sendManualWhatsAppMessage($phoneNumberId, $to, $text) {
         const json = await res.json();
         if (json.ok) {
           replyInput.value = '';
-          await fetchChats(true);
+          await Promise.all([fetchChats(), fetchSingleChat(activePhoneKey, true)]);
         } else {
           sendStatus.textContent = json.error || 'Failed to send reply.';
         }
@@ -827,11 +923,16 @@ function sendManualWhatsAppMessage($phoneNumberId, $to, $text) {
       }
     });
 
-    searchInput.addEventListener('input', renderChatList);
+    searchInput.addEventListener('input', () => {
+      clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = setTimeout(() => fetchChats(), 250);
+    });
 
-    async function fetchChats(forceScroll = false) {
+    async function fetchChats() {
       try {
-        const res = await fetch('wa-inbox.php?api=chats', { cache: 'no-store' });
+        const q = (searchInput.value || '').trim();
+        const url = q ? `wa-inbox.php?api=chats&q=${encodeURIComponent(q)}` : 'wa-inbox.php?api=chats';
+        const res = await fetch(url, { cache: 'no-store' });
         if (res.status === 401) {
           window.location.reload();
           return;
@@ -839,18 +940,21 @@ function sendManualWhatsAppMessage($phoneNumberId, $to, $text) {
         const json = await res.json();
         if (json.ok) {
           allChats = json.chats || [];
+          totalLeadsCount = json.total_leads || allChats.length;
           renderChatList();
-          if (activePhoneKey) {
-            renderActiveChat(forceScroll);
-          }
         }
       } catch (err) {
         // ignore transient polling error
       }
     }
 
-    fetchChats(true);
-    setInterval(() => fetchChats(false), 4000);
+    fetchChats();
+    setInterval(() => {
+      fetchChats();
+      if (activePhoneKey) {
+        fetchSingleChat(activePhoneKey, false);
+      }
+    }, 4000);
   </script>
 <?php endif; ?>
 </body>
