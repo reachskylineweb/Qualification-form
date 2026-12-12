@@ -567,32 +567,75 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     }
     .err { color: var(--danger); font-size: 12px; margin-bottom: 10px; }
 
-    /* Top Studio Nav */
-    .topbar {
-      height: 56px; flex-shrink: 0; background: #0c0c0c; border-bottom: 1px solid var(--border);
-      padding: 0 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    /* AskEva-Style App Shell & Left Sidebar */
+    .studio-shell { display: flex; width: 100%; height: 100dvh; overflow: hidden; }
+    .app-sidebar {
+      width: 238px; flex-shrink: 0; background: #0a0a0a; border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; height: 100dvh; transition: width 0.18s ease, transform 0.2s ease; z-index: 40;
     }
-    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .brand img { height: 30px; }
-    .brand-title { font-size: 14px; font-weight: 700; color: #fff; white-space: nowrap; }
-    .brand-sub { font-size: 11px; color: var(--gold); white-space: nowrap; }
-    .nav-tabs { display: flex; align-items: center; gap: 6px; overflow-x: auto; }
-    .nav-tab {
-      background: transparent; color: var(--muted); border: 1px solid transparent;
-      border-radius: 9px; padding: 7px 12px; font-size: 12.5px; font-weight: 600;
-      cursor: pointer; white-space: nowrap; transition: 0.15s;
+    .app-sidebar.collapsed { width: 66px; }
+    .app-sidebar.collapsed .sb-hide { display: none !important; }
+    .app-sidebar.collapsed .sb-item { justify-content: center; padding: 10px 0; }
+    .app-sidebar.collapsed .sb-brand { justify-content: center; padding: 14px 8px; }
+
+    .sb-brand {
+      padding: 14px 14px; border-bottom: 1px solid rgba(211,156,18,0.16);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
     }
-    .nav-tab:hover { color: #fff; background: #181818; }
-    .nav-tab.active { background: var(--gold-soft); color: var(--gold); border-color: rgba(211,156,18,0.45); }
+    .sb-brand-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .sb-brand img { height: 30px; width: 30px; object-fit: contain; flex-shrink: 0; }
+    .sb-title { font-size: 13.5px; font-weight: 800; color: #fff; white-space: nowrap; }
+    .sb-live { font-size: 10.5px; color: #4ade80; font-weight: 600; white-space: nowrap; display: flex; align-items: center; gap: 4px; }
+    .sb-collapse-btn {
+      background: #151515; border: 1px solid #282828; color: #bbb; width: 28px; height: 28px;
+      border-radius: 7px; cursor: pointer; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .sb-collapse-btn:hover { color: var(--gold); border-color: var(--gold); }
+
+    .sb-nav { flex: 1; overflow-y: auto; padding: 10px 10px; display: flex; flex-direction: column; gap: 4px; }
+    .sb-group-label {
+      font-size: 10px; font-weight: 700; color: #666; letter-spacing: 0.7px; text-transform: uppercase;
+      padding: 10px 10px 4px;
+    }
+    .sb-item {
+      width: 100%; background: transparent; border: 1px solid transparent; color: #b5b5b5;
+      border-radius: 10px; padding: 9px 11px; font-size: 13px; font-weight: 600; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; transition: 0.14s; text-align: left;
+    }
+    .sb-item-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .sb-icon { font-size: 15px; width: 20px; text-align: center; flex-shrink: 0; }
+    .sb-item:hover { background: #151515; color: #fff; }
+    .sb-item.active {
+      background: linear-gradient(90deg, rgba(211,156,18,0.18), rgba(211,156,18,0.06));
+      color: var(--gold); border-color: rgba(211,156,18,0.38);
+    }
     .tab-pill {
-      display: inline-block; background: rgba(211,156,18,0.25); color: var(--gold);
-      border-radius: 999px; padding: 1px 7px; font-size: 11px; margin-left: 5px;
+      display: inline-block; background: rgba(211,156,18,0.22); color: var(--gold);
+      border-radius: 999px; padding: 1px 7px; font-size: 10.5px; font-weight: 700;
+    }
+    .sb-footer {
+      padding: 10px; border-top: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; gap: 6px;
     }
     .logout-btn {
-      font-size: 11.5px; color: var(--muted); text-decoration: none;
-      border: 1px solid #333; padding: 6px 11px; border-radius: 8px; white-space: nowrap;
+      font-size: 12px; color: #bbb; text-decoration: none; border: 1px solid #2c2c2c; background: #121212;
+      padding: 8px 11px; border-radius: 9px; display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 600;
     }
     .logout-btn:hover { color: #fff; border-color: var(--gold); }
+
+    .studio-main { flex: 1; min-width: 0; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+    .mobile-topbar {
+      display: none; height: 50px; flex-shrink: 0; background: #0c0c0c; border-bottom: 1px solid var(--border);
+      padding: 0 12px; align-items: center; justify-content: space-between;
+    }
+    .sb-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 35; }
+    .sb-backdrop.open { display: block; }
+
+    /* CRM Contacts Table & Dashboard */
+    .crm-table-wrap { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+    .crm-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .crm-table th { text-align: left; padding: 11px 14px; background: #141414; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid #242424; }
+    .crm-table td { padding: 11px 14px; border-bottom: 1px solid rgba(255,255,255,0.05); vertical-align: middle; }
+    .crm-table tr:hover td { background: rgba(211,156,18,0.05); }
 
     /* View Containers */
     .view-panel { flex: 1; min-height: 0; display: none; }
@@ -753,7 +796,11 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       .wa-phone-mock { position: static; margin-top: 10px; }
     }
     @media (max-width: 768px) {
-      .brand-sub { display: none; }
+      .mobile-topbar { display: flex; }
+      .app-sidebar { position: fixed; top: 0; left: 0; bottom: 0; transform: translateX(-100%); width: 250px !important; }
+      .app-sidebar.mobile-open { transform: translateX(0); }
+      .app-sidebar.collapsed .sb-hide { display: initial !important; }
+      .sb-collapse-btn { display: none; }
       .sidebar { width: 100%; min-width: 0; }
       .main { display: none; width: 100%; }
       .inbox-app.chat-open .sidebar { display: none; }
@@ -780,33 +827,109 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     </form>
   </div>
 <?php else: ?>
-  <!-- TOP NAVIGATION -->
-  <header class="topbar">
-    <div class="brand">
-      <img src="./logo.png" alt="Reach Skyline" />
-      <div>
-        <div class="brand-title">WhatsApp Studio</div>
-        <div class="brand-sub">+91 79044 49342 • Live</div>
+  <div class="sb-backdrop" id="sbBackdrop" onclick="closeMobileSidebar()"></div>
+  <div class="studio-shell">
+    <!-- ASKEVA-STYLE LEFT SIDEBAR -->
+    <aside class="app-sidebar" id="appSidebar">
+      <div class="sb-brand">
+        <div class="sb-brand-left">
+          <img src="./logo.png" alt="Reach Skyline" />
+          <div class="sb-hide">
+            <div class="sb-title">Reach Skyline</div>
+            <div class="sb-live">● +91 79044 49342</div>
+          </div>
+        </div>
+        <button type="button" class="sb-collapse-btn" title="Toggle Sidebar" onclick="toggleSidebarCollapse()">⇄</button>
+      </div>
+
+      <nav class="sb-nav">
+        <div class="sb-group-label sb-hide">Workspace</div>
+        <button type="button" class="sb-item" data-tab="dashboard" onclick="switchTab('dashboard')">
+          <span class="sb-item-left"><span class="sb-icon">📊</span><span class="sb-hide">Dashboard</span></span>
+        </button>
+        <button type="button" class="sb-item active" data-tab="inbox" onclick="switchTab('inbox')">
+          <span class="sb-item-left"><span class="sb-icon">💬</span><span class="sb-hide">Team Inbox</span></span>
+          <span class="tab-pill sb-hide" id="navLeadsCount">0</span>
+        </button>
+        <button type="button" class="sb-item" data-tab="contacts" onclick="switchTab('contacts')">
+          <span class="sb-item-left"><span class="sb-icon">👥</span><span class="sb-hide">Contacts</span></span>
+        </button>
+
+        <div class="sb-group-label sb-hide">Automation</div>
+        <button type="button" class="sb-item" data-tab="workflows" onclick="switchTab('workflows')">
+          <span class="sb-item-left"><span class="sb-icon">⚡</span><span class="sb-hide">Chatbot Flows</span></span>
+          <span class="tab-pill sb-hide" id="navWfCount">0</span>
+        </button>
+        <button type="button" class="sb-item" data-tab="editor" id="navEditorTab" style="display:none;" onclick="switchTab('editor')">
+          <span class="sb-item-left"><span class="sb-icon">🛠️</span><span class="sb-hide">Flow Builder</span></span>
+        </button>
+
+        <div class="sb-group-label sb-hide">Growth &amp; Setup</div>
+        <button type="button" class="sb-item" data-tab="entry" onclick="switchTab('entry')">
+          <span class="sb-item-left"><span class="sb-icon">🔗</span><span class="sb-hide">Links &amp; Ice Breakers</span></span>
+        </button>
+        <button type="button" class="sb-item" data-tab="settings" onclick="switchTab('settings')">
+          <span class="sb-item-left"><span class="sb-icon">⚙️</span><span class="sb-hide">Channel Settings</span></span>
+        </button>
+      </nav>
+
+      <div class="sb-footer">
+        <a href="?logout=1" class="logout-btn">
+          <span>🔒</span>
+          <span class="sb-hide">Logout</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT WORKSPACE -->
+    <main class="studio-main">
+      <div class="mobile-topbar">
+        <button type="button" class="btn-dark" style="padding:5px 10px;" onclick="openMobileSidebar()">☰ Menu</button>
+        <span style="font-weight:700;font-size:13.5px;color:#fff;" id="mobileViewTitle">Team Inbox</span>
+        <span style="font-size:11px;color:#4ade80;">● Live</span>
+      </div>
+
+  <!-- TAB 0: DASHBOARD ANALYTICS -->
+  <div class="view-panel" id="panel-dashboard">
+    <div class="studio-scroll">
+      <div class="studio-container">
+        <div class="section-head">
+          <div>
+            <h2 style="font-size:20px;">Overview Dashboard</h2>
+            <p style="font-size:12.5px;color:var(--muted);margin-top:2px;">Real-time WhatsApp funnel performance on <strong>+91 79044 49342</strong></p>
+          </div>
+          <button type="button" class="btn-gold" onclick="switchTab('workflows'); createNewWorkflow();">+ Create Chatbot Flow</button>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Total WhatsApp Leads</div>
+            <div class="kpi-val" id="dashTotalLeads">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Completed Flows</div>
+            <div class="kpi-val" id="dashCompleted">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Completion Rate</div>
+            <div class="kpi-val" id="dashRate">0%</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Active Chatbot Flows</div>
+            <div class="kpi-val" id="dashActiveWf">0</div>
+          </div>
+        </div>
+
+        <div class="card-box">
+          <div class="section-head" style="margin-bottom:10px;">
+            <h3 style="font-size:15px;">Recent WhatsApp Conversations</h3>
+            <button type="button" class="btn-dark" onclick="switchTab('inbox')">Open Full Inbox →</button>
+          </div>
+          <div id="dashRecentList" class="crm-table-wrap" style="overflow-x:auto;"></div>
+        </div>
       </div>
     </div>
-
-    <nav class="nav-tabs">
-      <button type="button" class="nav-tab active" data-tab="inbox" onclick="switchTab('inbox')">
-        💬 Live Inbox <span class="tab-pill" id="navLeadsCount">0</span>
-      </button>
-      <button type="button" class="nav-tab" data-tab="workflows" onclick="switchTab('workflows')">
-        ⚡ Workflows <span class="tab-pill" id="navWfCount">0</span>
-      </button>
-      <button type="button" class="nav-tab" data-tab="entry" onclick="switchTab('entry')">
-        👋 Entry &amp; Links
-      </button>
-      <button type="button" class="nav-tab" data-tab="editor" id="navEditorTab" style="display:none;" onclick="switchTab('editor')">
-        🛠️ Flow Editor
-      </button>
-    </nav>
-
-    <a href="?logout=1" class="logout-btn">Logout</a>
-  </header>
+  </div>
 
   <!-- TAB 1: LIVE INBOX -->
   <div class="view-panel active" id="panel-inbox">
@@ -1040,6 +1163,62 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     </div>
   </div>
 
+  <!-- TAB 5: CONTACTS / LEADS TABLE -->
+  <div class="view-panel" id="panel-contacts">
+    <div class="studio-scroll">
+      <div class="studio-container">
+        <div class="section-head">
+          <div>
+            <h2 style="font-size:20px;">WhatsApp Contacts &amp; Leads</h2>
+            <p style="font-size:12.5px;color:var(--muted);margin-top:2px;">Complete directory of everyone who messaged your WhatsApp bot.</p>
+          </div>
+          <input type="text" id="contactsSearchInput" class="field-input" style="max-width:260px;" placeholder="Filter contacts..." oninput="renderContactsTable()" />
+        </div>
+        <div class="crm-table-wrap" style="overflow-x:auto;" id="contactsTableWrap"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 6: CHANNEL SETTINGS -->
+  <div class="view-panel" id="panel-settings">
+    <div class="studio-scroll">
+      <div class="studio-container" style="max-width:780px;">
+        <h2 style="font-size:20px;margin-bottom:14px;">WhatsApp Channel &amp; Integrations</h2>
+        <div class="card-box">
+          <div class="form-grid-2">
+            <div>
+              <div class="summary-label">Connected WhatsApp Number</div>
+              <div class="summary-val" style="font-size:15px;color:#4ade80;margin-top:4px;">+91 79044 49342 (Live Production)</div>
+            </div>
+            <div>
+              <div class="summary-label">Phone Number ID</div>
+              <div class="summary-val" style="margin-top:4px;"><?= htmlspecialchars(WA_PHONE_NUMBER_ID) ?></div>
+            </div>
+            <div>
+              <div class="summary-label">Webhook Endpoint</div>
+              <div class="summary-val" style="margin-top:4px;font-size:12px;">https://reachskyline.com/chat-session/whatsapp-webhook.php</div>
+            </div>
+            <div>
+              <div class="summary-label">Real-Time Google Sheet Sync</div>
+              <div class="summary-val" style="margin-top:4px;color:#4ade80;">● Active (Every step syncs automatically)</div>
+            </div>
+          </div>
+        </div>
+        <div class="card-box">
+          <h3 style="font-size:15px;margin-bottom:8px;">Free Meta Messaging Window</h3>
+          <p style="font-size:12.5px;color:var(--muted);line-height:1.55;">
+            • User clicks Click-to-WhatsApp Ad → <strong>72 Hours FREE</strong>.<br/>
+            • User sends normal message → <strong>24 Hours FREE</strong> unlimited bot &amp; manual replies.<br/>
+            • This studio saves all chats permanently on your server inside <code>wa_sessions/</code>.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+    </main>
+  </div>
+
   <div class="toast" id="toastEl"></div>
 
   <script>
@@ -1087,11 +1266,38 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       navigator.clipboard?.writeText(txt).then(() => showToast('✅ Copied to clipboard!'));
     }
 
+    const TAB_TITLES = {
+      dashboard: 'Dashboard',
+      inbox: 'Team Inbox',
+      contacts: 'Contacts & Leads',
+      workflows: 'Chatbot Flows',
+      editor: 'Flow Builder',
+      entry: 'Links & Ice Breakers',
+      settings: 'Channel Settings',
+    };
+
+    function toggleSidebarCollapse() {
+      document.getElementById('appSidebar').classList.toggle('collapsed');
+    }
+    function openMobileSidebar() {
+      document.getElementById('appSidebar').classList.add('mobile-open');
+      document.getElementById('sbBackdrop').classList.add('open');
+    }
+    function closeMobileSidebar() {
+      document.getElementById('appSidebar').classList.remove('mobile-open');
+      document.getElementById('sbBackdrop').classList.remove('open');
+    }
+
     function switchTab(tabName) {
-      document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
+      document.querySelectorAll('.sb-item').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
       document.querySelectorAll('.view-panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + tabName));
+      const mobTitle = document.getElementById('mobileViewTitle');
+      if (mobTitle) mobTitle.textContent = TAB_TITLES[tabName] || 'WhatsApp Studio';
+      closeMobileSidebar();
       if (tabName === 'workflows') fetchWorkflows();
       if (tabName === 'entry') loadIceBreakers();
+      if (tabName === 'dashboard') renderDashboard();
+      if (tabName === 'contacts') renderContactsTable();
     }
 
     function esc(str) {
@@ -1111,11 +1317,66 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       return new Date(ts * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     }
 
+    function renderDashboard() {
+      document.getElementById('dashTotalLeads').textContent = totalLeadsCount;
+      document.getElementById('dashCompleted').textContent = completedLeadsCount;
+      const rate = totalLeadsCount > 0 ? Math.round((completedLeadsCount / totalLeadsCount) * 100) : 0;
+      document.getElementById('dashRate').textContent = rate + '%';
+      document.getElementById('dashActiveWf').textContent = allWorkflows.filter(w => w.enabled).length;
+
+      const wrap = document.getElementById('dashRecentList');
+      const recent = allChats.slice(0, 8);
+      if (!recent.length) {
+        wrap.innerHTML = '<div style="padding:20px;color:#888;text-align:center;">No conversations yet.</div>';
+        return;
+      }
+      wrap.innerHTML = `<table class="crm-table">
+        <thead><tr><th>Contact</th><th>Company / Role</th><th>Workflow</th><th>Status</th><th>Last Active</th><th>Action</th></tr></thead>
+        <tbody>${recent.map(c => `
+          <tr>
+            <td><strong>${esc(c.name)}</strong><br/><span style="color:#888;font-size:11px;">+${esc(c.phone)}</span></td>
+            <td>${esc(c.businessName || '-')} <span style="color:#888;">${c.designation ? '• ' + esc(c.designation) : ''}</span></td>
+            <td><span class="badge badge-wf">${esc(c.workflow_name || 'Qualification')}</span></td>
+            <td>${c.step === 'completed' ? '<span class="badge badge-done">✓ Completed</span>' : `<span class="badge badge-prog">● ${esc(c.step)}</span>`}</td>
+            <td style="color:#888;">${formatTime(c.updated_at)}</td>
+            <td><button type="button" class="btn-dark" style="padding:4px 9px;" onclick="switchTab('inbox'); selectChat('${c.phone_key}');">Open Chat</button></td>
+          </tr>`).join('')}</tbody></table>`;
+    }
+
+    function renderContactsTable() {
+      const wrap = document.getElementById('contactsTableWrap');
+      const q = (document.getElementById('contactsSearchInput')?.value || '').trim().toLowerCase();
+      const rows = allChats.filter(c =>
+        !q || (c.name || '').toLowerCase().includes(q) || (c.businessName || '').toLowerCase().includes(q) || (c.phone || '').includes(q)
+      );
+      if (!rows.length) {
+        wrap.innerHTML = '<div style="padding:24px;color:#888;text-align:center;">No contacts found.</div>';
+        return;
+      }
+      wrap.innerHTML = `<table class="crm-table">
+        <thead><tr><th>Name</th><th>Phone</th><th>Company &amp; Role</th><th>Workflow</th><th>Status</th><th>24h Window</th><th>Actions</th></tr></thead>
+        <tbody>${rows.map(c => `
+          <tr>
+            <td><strong>${esc(c.name)}</strong></td>
+            <td>+${esc(c.phone)}</td>
+            <td>${esc(c.businessName || '-')}${c.designation ? ' • ' + esc(c.designation) : ''}</td>
+            <td><span class="badge badge-wf">${esc(c.workflow_name || '')}</span></td>
+            <td>${c.step === 'completed' ? '<span class="badge badge-done">✓ Completed</span>' : `<span class="badge badge-prog">● ${esc(c.step)}</span>`}</td>
+            <td>${c.window_seconds_left > 0 ? '<span style="color:#4ade80;">Open</span>' : '<span style="color:#fb923c;">Closed</span>'}</td>
+            <td style="display:flex;gap:6px;">
+              <button type="button" class="btn-dark" style="padding:4px 9px;" onclick="switchTab('inbox'); selectChat('${c.phone_key}');">💬 Chat</button>
+              <a href="tel:+${esc(c.phone)}" class="btn-dark" style="padding:4px 9px;">📞 Call</a>
+            </td>
+          </tr>`).join('')}</tbody></table>`;
+    }
+
     // ==================== LIVE INBOX LOGIC ====================
     function renderChatList() {
       document.getElementById('navLeadsCount').textContent = totalLeadsCount;
       document.getElementById('kpiTotalLeads').textContent = totalLeadsCount;
       document.getElementById('kpiCompletedLeads').textContent = completedLeadsCount;
+      if (document.getElementById('panel-dashboard').classList.contains('active')) renderDashboard();
+      if (document.getElementById('panel-contacts').classList.contains('active')) renderContactsTable();
 
       if (!allChats.length) {
         chatListEl.innerHTML = '<div style="padding:24px;text-align:center;color:#777;font-size:13px;">No matching WhatsApp chats found.</div>';
