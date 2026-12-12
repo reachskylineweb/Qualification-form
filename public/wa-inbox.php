@@ -695,8 +695,46 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     .wf-link-box span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .wf-actions { display: flex; flex-wrap: wrap; gap: 7px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.07); }
 
-    /* Flow Editor */
-    .editor-top { position: sticky; top: 0; z-index: 20; background: #0d0d0d; border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    /* Google-Forms Style Flow Editor + Live WhatsApp Preview */
+    .editor-top { position: sticky; top: 0; z-index: 20; background: #0d0d0d; border: 1px solid var(--border); border-radius: 12px; padding: 11px 15px; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .editor-split { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
+    .gf-header-card { background: var(--panel); border: 1px solid var(--border); border-top: 6px solid var(--gold); border-radius: 14px; padding: 18px 20px; margin-bottom: 14px; }
+    .gf-title-input { width: 100%; background: transparent; border: none; border-bottom: 1px solid #2b2b2b; color: #fff; font-size: 20px; font-weight: 700; padding: 6px 0; outline: none; margin-bottom: 8px; }
+    .gf-title-input:focus { border-bottom-color: var(--gold); }
+    .gf-desc-input { width: 100%; background: transparent; border: none; border-bottom: 1px solid #222; color: #ccc; font-size: 13px; padding: 5px 0; outline: none; margin-bottom: 12px; }
+    .gf-desc-input:focus { border-bottom-color: var(--gold); }
+    .gf-card { background: var(--panel); border: 1px solid #2a2a2a; border-left: 4px solid #333; border-radius: 14px; padding: 16px 18px; margin-bottom: 12px; transition: border-color 0.15s; cursor: default; }
+    .gf-card.gf-active { border-color: rgba(211,156,18,0.45); border-left-color: var(--gold); box-shadow: 0 4px 20px rgba(0,0,0,0.35); }
+    .gf-top-row { display: grid; grid-template-columns: minmax(0, 1fr) 235px; gap: 10px; align-items: center; margin-bottom: 10px; }
+    .gf-q-badge { display: inline-flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--gold); font-weight: 700; margin-bottom: 6px; }
+    .gf-q-badge span.pill { background: var(--gold); color: #000; padding: 2px 8px; border-radius: 999px; font-weight: 800; }
+    .gf-short-title { background: #141414; border: 1px solid #262626; color: #ddd; border-radius: 7px; padding: 4px 9px; font-size: 12px; outline: none; min-width: 150px; }
+    .gf-short-title:focus { border-color: var(--gold); }
+    .gf-opt-row { display: flex; align-items: center; gap: 9px; margin-top: 8px; }
+    .gf-opt-bullet { width: 20px; text-align: center; color: var(--gold); font-size: 13px; font-weight: 700; flex-shrink: 0; }
+    .gf-opt-input { flex: 1; background: transparent; border: none; border-bottom: 1px solid #2e2e2e; color: #fff; font-size: 13.5px; padding: 6px 4px; outline: none; }
+    .gf-opt-input:focus { border-bottom-color: var(--gold); background: rgba(255,255,255,0.02); }
+    .gf-opt-remove { background: transparent; border: none; color: #777; font-size: 16px; cursor: pointer; padding: 4px 7px; border-radius: 6px; }
+    .gf-opt-remove:hover { color: var(--danger); background: rgba(244,63,94,0.1); }
+    .gf-add-opt { background: transparent; border: none; color: var(--gold); font-size: 12.5px; font-weight: 600; cursor: pointer; padding: 7px 2px; display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; }
+    .gf-add-opt:hover { text-decoration: underline; }
+    .gf-text-preview { border: 1px dashed #333; border-radius: 9px; padding: 10px 12px; color: var(--muted); font-size: 12.5px; margin-top: 10px; background: #0b0b0b; }
+    .gf-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.07); flex-wrap: wrap; }
+    .gf-adv-box { margin-top: 10px; padding: 12px; border-radius: 10px; background: #090909; border: 1px solid #252525; }
+    .gf-add-bar { display: flex; justify-content: center; gap: 10px; padding: 12px 0 28px; flex-wrap: wrap; }
+
+    /* Live WhatsApp Phone Preview */
+    .wa-phone-mock { position: sticky; top: 72px; background: #0e1418; border: 2px solid #2a2a2a; border-radius: 22px; overflow: hidden; box-shadow: 0 18px 40px rgba(0,0,0,0.6); }
+    .wa-phone-head { background: #182229; padding: 10px 14px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #25333d; }
+    .wa-phone-head img { width: 30px; height: 30px; border-radius: 50%; object-fit: contain; background: #000; padding: 2px; }
+    .wa-phone-body { padding: 12px; min-height: 360px; max-height: 480px; overflow-y: auto; background: #0b141a; display: flex; flex-direction: column; gap: 8px; }
+    .wa-prev-bubble { background: #1f2c34; color: #e9edef; padding: 9px 11px; border-radius: 10px; border-top-left-radius: 2px; font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; max-width: 92%; }
+    .wa-prev-btn { margin-top: 4px; background: #1f2c34; color: #53bdeb; text-align: center; padding: 7px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; border: 1px solid #2a3942; }
+    .wa-prev-list-btn { margin-top: 4px; background: #1f2c34; color: #00a884; text-align: center; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 600; border: 1px solid #2a3942; }
+    .wa-prev-sheet { margin-top: 6px; background: #151e24; border: 1px solid #26353f; border-radius: 10px; padding: 6px 10px; }
+    .wa-prev-sheet-row { padding: 6px 2px; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 12px; color: #d1d7db; display: flex; justify-content: space-between; }
+    .wa-prev-sheet-row:last-child { border-bottom: none; }
+
     .card-box { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
     .form-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
     .field-label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
@@ -705,17 +743,15 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       border-radius: 8px; padding: 8px 11px; font-size: 13px; outline: none;
     }
     .field-input:focus, .field-textarea:focus, .field-select:focus { border-color: var(--gold); }
-    .field-textarea { min-height: 76px; resize: vertical; line-height: 1.45; }
-
-    .step-card { background: var(--panel); border: 1px solid rgba(211,156,18,0.3); border-radius: 14px; padding: 15px; margin-bottom: 12px; }
-    .step-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.06); }
-    .step-num { background: var(--gold); color: #000; font-weight: 800; font-size: 11px; padding: 3px 9px; border-radius: 999px; }
-    .var-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
-    .var-chip { font-size: 11px; background: #191919; color: var(--gold); border: 1px solid rgba(211,156,18,0.3); border-radius: 6px; padding: 2px 7px; cursor: pointer; }
-    .opt-card { background: #0b0b0b; border: 1px solid #262626; border-radius: 10px; padding: 10px; margin-top: 8px; }
-    .opt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+    .field-textarea { min-height: 70px; resize: vertical; line-height: 1.45; }
+    .var-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+    .var-chip { font-size: 11px; background: #191919; color: var(--gold); border: 1px solid rgba(211,156,18,0.3); border-radius: 6px; padding: 2px 8px; cursor: pointer; }
     .toast { position: fixed; bottom: 18px; right: 18px; z-index: 99; background: #141414; border: 1px solid var(--gold); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 13px; font-weight: 600; box-shadow: 0 10px 30px rgba(0,0,0,0.6); display: none; }
 
+    @media (max-width: 1050px) {
+      .editor-split { grid-template-columns: 1fr; }
+      .wa-phone-mock { position: static; margin-top: 10px; }
+    }
     @media (max-width: 768px) {
       .brand-sub { display: none; }
       .sidebar { width: 100%; min-width: 0; }
@@ -725,6 +761,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       .back-btn { display: inline-flex; }
       .msg-row { max-width: 88%; }
       .studio-scroll { padding: 12px; }
+      .gf-top-row { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -923,55 +960,81 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     </div>
   </div>
 
-  <!-- TAB 4: VISUAL WORKFLOW & QUESTION EDITOR -->
+  <!-- TAB 4: GOOGLE-FORMS STYLE VISUAL WORKFLOW BUILDER -->
   <div class="view-panel" id="panel-editor">
     <div class="studio-scroll">
-      <div class="studio-container">
+      <div class="studio-container" style="max-width:1180px;">
         <div class="editor-top">
           <div style="display:flex;align-items:center;gap:10px;">
-            <button type="button" class="btn-dark" onclick="switchTab('workflows')">← All Workflows</button>
+            <button type="button" class="btn-dark" onclick="switchTab('workflows')">← Back to Workflows</button>
             <div>
-              <div style="font-weight:700;font-size:15px;" id="editorHeading">Edit Workflow</div>
-              <div style="font-size:11.5px;color:var(--muted);" id="editorSub">Edit questions, options, reactions &amp; branching</div>
+              <div style="font-weight:700;font-size:15px;" id="editorHeading">Form Builder</div>
+              <div style="font-size:11.5px;color:var(--muted);" id="editorSub">Create questions just like Google Forms — saves straight to live WhatsApp</div>
             </div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn-dark" onclick="addEditorStep('list')">+ Add Question</button>
-            <button type="button" class="btn-dark" onclick="addEditorStep('complete')">+ Add Final Card</button>
+            <button type="button" class="btn-dark" onclick="addEditorStep('buttons')">+ Add Question</button>
             <button type="button" class="btn-gold" id="saveWfBtn" onclick="saveCurrentWorkflow()">💾 Save &amp; Publish Live</button>
           </div>
         </div>
 
-        <!-- Workflow Settings -->
-        <div class="card-box">
-          <h3 style="font-size:14px;color:var(--gold);margin-bottom:10px;">Workflow Trigger Settings</h3>
-          <div class="form-grid-2">
-            <div>
-              <label class="field-label">Workflow Name *</label>
-              <input type="text" id="wfNameInput" class="field-input" />
+        <div class="editor-split">
+          <!-- LEFT: Google Forms Style Builder -->
+          <div>
+            <!-- Top Form Header Card -->
+            <div class="gf-header-card">
+              <input type="text" id="wfNameInput" class="gf-title-input" placeholder="Untitled WhatsApp Workflow" oninput="syncMetaAndPreview()" />
+              <input type="text" id="wfDescInput" class="gf-desc-input" placeholder="Form description (optional)" />
+
+              <div class="form-grid-2" style="margin-top:8px;">
+                <div>
+                  <label class="field-label">Start Word (When customer sends this, this flow starts)</label>
+                  <input type="text" id="wfKeywordsInput" class="field-input" placeholder="e.g. hi, audit, course" oninput="updateLiveTriggerLinkPreview()" />
+                </div>
+                <div>
+                  <label class="field-label">Direct WhatsApp Link for this Workflow</label>
+                  <div class="wf-link-box" style="padding:6px 9px;">
+                    <span id="editorLiveLinkPreview">https://wa.me/917904449342?text=Hi</span>
+                    <button type="button" class="btn-dark" style="padding:3px 8px;font-size:11px;" onclick="copyText(document.getElementById('editorLiveLinkPreview').textContent)">Copy</button>
+                  </div>
+                </div>
+              </div>
+
+              <div style="margin-top:10px;">
+                <button type="button" class="gf-add-opt" style="font-size:11.5px;color:var(--muted);" onclick="document.getElementById('advAdBox').style.display = document.getElementById('advAdBox').style.display === 'none' ? 'block' : 'none'">
+                  ⚙️ Optional: Connect Meta Ad IDs
+                </button>
+                <div id="advAdBox" style="display:none;margin-top:6px;">
+                  <label class="field-label">Meta Ad IDs (comma-separated, optional)</label>
+                  <input type="text" id="wfAdIdsInput" class="field-input" placeholder="e.g. 120214567890..." />
+                </div>
+              </div>
             </div>
-            <div>
-              <label class="field-label">Short Description</label>
-              <input type="text" id="wfDescInput" class="field-input" />
-            </div>
-            <div>
-              <label class="field-label">Trigger Keywords (comma-separated, e.g. hi, audit, pricing)</label>
-              <input type="text" id="wfKeywordsInput" class="field-input" placeholder="hi, hello, audit" />
-            </div>
-            <div>
-              <label class="field-label">Meta Ad IDs (Optional, comma-separated referral source IDs)</label>
-              <input type="text" id="wfAdIdsInput" class="field-input" placeholder="120214567890..." />
+
+            <!-- Question Cards -->
+            <div id="editorStepsContainer"></div>
+
+            <!-- Bottom Add Buttons -->
+            <div class="gf-add-bar">
+              <button type="button" class="btn-dark" onclick="addEditorStep('text')">+ 📝 Text Question</button>
+              <button type="button" class="btn-dark" onclick="addEditorStep('buttons')">+ 🔘 Quick Buttons (2-3)</button>
+              <button type="button" class="btn-dark" onclick="addEditorStep('list')">+ 🔽 Dropdown List (4-10)</button>
+              <button type="button" class="btn-dark" onclick="addEditorStep('complete')">+ 🎉 Thank You Screen</button>
+              <button type="button" class="btn-gold" onclick="saveCurrentWorkflow()">💾 Save &amp; Publish Live</button>
             </div>
           </div>
-        </div>
 
-        <!-- Ordered Steps -->
-        <div id="editorStepsContainer"></div>
-
-        <div style="display:flex;justify-content:center;gap:10px;padding:12px 0 28px;">
-          <button type="button" class="btn-dark" onclick="addEditorStep('list')">+ Add Question Step</button>
-          <button type="button" class="btn-dark" onclick="addEditorStep('complete')">+ Add Final Thank You Step</button>
-          <button type="button" class="btn-gold" onclick="saveCurrentWorkflow()">💾 Save &amp; Publish Live</button>
+          <!-- RIGHT: Live WhatsApp Preview -->
+          <div class="wa-phone-mock">
+            <div class="wa-phone-head">
+              <img src="./logo.png" alt="Reach Skyline" />
+              <div>
+                <div style="font-size:13px;font-weight:700;color:#fff;">Reach Skyline</div>
+                <div style="font-size:10.5px;color:#00a884;">● WhatsApp Preview</div>
+              </div>
+            </div>
+            <div class="wa-phone-body" id="waPreviewBody"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -1326,37 +1389,39 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       }).join('');
     }
 
+    let activePreviewStepIdx = 0;
+
     window.createNewWorkflow = function() {
       const ts = Date.now();
       editingWorkflow = {
         id: 'wf_' + ts,
-        name: 'New Custom Workflow',
-        description: 'Custom WhatsApp funnel',
+        name: 'New WhatsApp Form',
+        description: 'Quick customer enquiry form',
         enabled: true,
         is_default: false,
         keywords: ['enquiry_' + String(ts).slice(-3)],
         ad_ids: [],
         steps: [
           {
-            id: 'q1_welcome',
-            title: 'Greeting & Name / Requirement',
+            id: 'q1_company',
+            title: 'Company Name',
             type: 'text',
             save_to: 'profile.businessName',
             min_length: 2,
-            message: 'Hi {first_name}! Thanks for messaging *Reach Skyline*. What is your *Company Name*?',
-            next_step: 'q2_goal',
+            message: 'Hi {first_name}! Thanks for messaging *Reach Skyline*. What is your *Company / Business Name*?',
+            next_step: '',
           },
           {
-            id: 'q2_goal',
-            title: 'Select Service',
+            id: 'q2_service',
+            title: 'Service Needed',
             type: 'buttons',
             save_to: 'qualification.service_interest',
             message: 'Nice to meet you, {first_name}! What are you looking for at *{company}*?',
             options: [
-              { id: 'opt_ads', title: 'Performance Ads', value: 'Performance Ads', reaction: 'Awesome, we love scaling ad campaigns!', next_step: 'end_card' },
-              { id: 'opt_web', title: 'Website / Funnel', value: 'Website / Funnel', reaction: 'Great choice!', next_step: 'end_card' },
+              { id: 'opt_ads', title: 'Performance Ads', desc: '', value: 'Performance Ads', reaction: 'Awesome, we love scaling ad campaigns!', next_step: '' },
+              { id: 'opt_web', title: 'Website / Funnel', desc: '', value: 'Website / Funnel', reaction: 'Great choice!', next_step: '' },
             ],
-            next_step: 'end_card',
+            next_step: '',
           },
           {
             id: 'end_card',
@@ -1380,24 +1445,83 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     };
 
     function openEditorUI() {
+      activePreviewStepIdx = 0;
       document.getElementById('navEditorTab').style.display = 'inline-block';
-      document.getElementById('editorHeading').textContent = 'Editing: ' + editingWorkflow.name;
+      document.getElementById('editorHeading').textContent = editingWorkflow.name || 'Form Builder';
       document.getElementById('wfNameInput').value = editingWorkflow.name || '';
       document.getElementById('wfDescInput').value = editingWorkflow.description || '';
       document.getElementById('wfKeywordsInput').value = (editingWorkflow.keywords || []).join(', ');
       document.getElementById('wfAdIdsInput').value = (editingWorkflow.ad_ids || []).join(', ');
+      document.getElementById('advAdBox').style.display = (editingWorkflow.ad_ids && editingWorkflow.ad_ids.length) ? 'block' : 'none';
+      updateLiveTriggerLinkPreview();
       renderEditorSteps();
       switchTab('editor');
     }
 
+    window.syncMetaAndPreview = function() {
+      const nameVal = document.getElementById('wfNameInput').value.trim();
+      document.getElementById('editorHeading').textContent = nameVal || 'Untitled WhatsApp Workflow';
+    };
+
+    window.updateLiveTriggerLinkPreview = function() {
+      const raw = document.getElementById('wfKeywordsInput').value || '';
+      const firstKw = raw.split(',').map(s => s.trim()).filter(Boolean)[0] || 'Hi';
+      document.getElementById('editorLiveLinkPreview').textContent = `https://wa.me/${waPhoneDisplay}?text=${encodeURIComponent(firstKw)}`;
+    };
+
+    function renderWaPhonePreview() {
+      const previewEl = document.getElementById('waPreviewBody');
+      if (!previewEl || !editingWorkflow) return;
+      const steps = editingWorkflow.steps || [];
+      const s = steps[activePreviewStepIdx] || steps[0];
+      if (!s) {
+        previewEl.innerHTML = '<div style="color:#888;text-align:center;margin:auto;font-size:12px;">Add a question on the left to preview it here.</div>';
+        return;
+      }
+
+      const sampleMsg = (s.message || '(Type your question...)')
+        .replace(/\{first_name\}/g, 'Karthik')
+        .replace(/\{name\}/g, 'Karthik Raj')
+        .replace(/\{company\}/g, 'ABC Tech')
+        .replace(/\{role\}/g, 'Founder');
+
+      let html = `<div style="font-size:10.5px;color:#8696a0;text-align:center;margin-bottom:4px;">Previewing Step ${steps.indexOf(s) + 1} of ${steps.length}</div>`;
+      html += `<div class="wa-prev-bubble">${formatWaText(sampleMsg)}</div>`;
+
+      if (s.type === 'text') {
+        html += `<div style="align-self:flex-end;background:#005c4b;color:#e9edef;padding:7px 11px;border-radius:10px;font-size:12px;margin-top:6px;">Customer types answer here...</div>`;
+      } else if (s.type === 'buttons') {
+        html += (s.options || []).slice(0, 3).map(o => `<div class="wa-prev-btn">↩️ ${esc(o.title || 'Option')}</div>`).join('');
+      } else if (s.type === 'list') {
+        html += `<div class="wa-prev-list-btn">☰ ${esc(s.button_label || 'Choose Option')}</div>`;
+        html += `<div class="wa-prev-sheet">` + (s.options || []).slice(0, 10).map(o =>
+          `<div class="wa-prev-sheet-row"><span>${esc(o.title || 'Option')}</span><span style="color:#00a884;">○</span></div>`
+        ).join('') + `</div>`;
+      } else if (s.type === 'complete') {
+        if (s.cta_url) {
+          html += `<div class="wa-prev-btn">🔗 ${esc(s.cta_label || 'Open Link')}</div>`;
+        }
+      }
+
+      previewEl.innerHTML = html;
+    }
+
+    window.selectPreviewStep = function(idx) {
+      if (activePreviewStepIdx === idx) return;
+      activePreviewStepIdx = idx;
+      document.querySelectorAll('.gf-card').forEach((card, i) => card.classList.toggle('gf-active', i === idx));
+      renderWaPhonePreview();
+    };
+
     function renderEditorSteps() {
       const container = document.getElementById('editorStepsContainer');
       const steps = editingWorkflow.steps || [];
+      if (activePreviewStepIdx >= steps.length) activePreviewStepIdx = Math.max(0, steps.length - 1);
 
       const stepJumpOptions = (selectedVal) => {
-        return `<option value="">-- Next Step in Order --</option>` +
-          steps.map((st, i) => `<option value="${esc(st.id)}" ${selectedVal === st.id ? 'selected' : ''}>Jump to Step ${i + 1}: ${esc(st.title)}</option>`).join('') +
-          `<option value="completed" ${selectedVal === 'completed' ? 'selected' : ''}>End Flow Immediately</option>`;
+        return `<option value="">Next question in order</option>` +
+          steps.map((st, i) => `<option value="${esc(st.id)}" ${selectedVal === st.id ? 'selected' : ''}>Jump to Q${i + 1}: ${esc(st.title)}</option>`).join('') +
+          `<option value="completed" ${selectedVal === 'completed' ? 'selected' : ''}>End Conversation</option>`;
       };
 
       container.innerHTML = steps.map((s, idx) => {
@@ -1405,138 +1529,149 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         const isComplete = s.type === 'complete';
         const maxOpts = s.type === 'buttons' ? 3 : 10;
         const maxTitleLen = s.type === 'buttons' ? 20 : 24;
+        const advOpen = !!s._advOpen;
 
-        let extraHtml = '';
-        if (s.type === 'list') {
-          extraHtml += `
-            <div class="form-grid-2" style="margin-top:10px;">
-              <div>
-                <label class="field-label">Menu Button Text (max 20 chars)</label>
-                <input type="text" class="field-input" maxlength="20" value="${esc(s.button_label || 'Choose Option')}" onchange="updateStepField(${idx}, 'button_label', this.value)" />
-              </div>
-              <div>
-                <label class="field-label">List Section Title (max 24 chars)</label>
-                <input type="text" class="field-input" maxlength="24" value="${esc(s.section_title || 'Options')}" onchange="updateStepField(${idx}, 'section_title', this.value)" />
-              </div>
-            </div>`;
-        }
-
-        if (isChoice) {
+        let bodyHtml = '';
+        if (s.type === 'text') {
+          bodyHtml = `<div class="gf-text-preview">💬 Short answer text (Customer replies freely in WhatsApp)</div>`;
+        } else if (isChoice) {
           const opts = s.options || [];
-          extraHtml += `
-            <div style="margin-top:12px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;">
-                <span class="field-label" style="margin:0;color:var(--gold);">Clickable Options (${opts.length}/${maxOpts} max • Title max ${maxTitleLen} chars)</span>
-                ${opts.length < maxOpts ? `<button type="button" class="btn-dark" style="padding:4px 9px;" onclick="addStepOption(${idx})">+ Add Option</button>` : ''}
-              </div>
+          bodyHtml = `
+            <div style="margin-top:8px;">
               ${opts.map((o, oIdx) => `
-                <div class="opt-card">
-                  <div class="opt-grid">
-                    <div>
-                      <label class="field-label">Button Label (max ${maxTitleLen})</label>
-                      <input type="text" class="field-input" maxlength="${maxTitleLen}" value="${esc(o.title)}" onchange="updateOptField(${idx}, ${oIdx}, 'title', this.value)" />
-                    </div>
-                    <div>
-                      <label class="field-label">Saved Sheet Value</label>
-                      <input type="text" class="field-input" value="${esc(o.value)}" onchange="updateOptField(${idx}, ${oIdx}, 'value', this.value)" />
-                    </div>
-                    ${s.type === 'list' ? `
-                    <div>
-                      <label class="field-label">Subtitle / Description (optional)</label>
-                      <input type="text" class="field-input" maxlength="72" value="${esc(o.desc || '')}" onchange="updateOptField(${idx}, ${oIdx}, 'desc', this.value)" />
-                    </div>` : ''}
-                    <div>
-                      <label class="field-label">If Chosen -> Jump To</label>
-                      <select class="field-select" onchange="updateOptField(${idx}, ${oIdx}, 'next_step', this.value)">${stepJumpOptions(o.next_step || '')}</select>
-                    </div>
-                  </div>
-                  <div style="display:flex;gap:8px;align-items:flex-end;margin-top:8px;">
-                    <div style="flex:1;">
-                      <label class="field-label">Bot Reaction Reply (optional, shown before next question)</label>
-                      <input type="text" class="field-input" value="${esc(o.reaction || '')}" placeholder="e.g. Great choice, {first_name}!" onchange="updateOptField(${idx}, ${oIdx}, 'reaction', this.value)" />
-                    </div>
-                    <button type="button" class="btn-danger" onclick="removeStepOption(${idx}, ${oIdx})">Remove</button>
-                  </div>
+                <div class="gf-opt-row">
+                  <span class="gf-opt-bullet">${s.type === 'buttons' ? '○' : (oIdx + 1) + '.'}</span>
+                  <input type="text" class="gf-opt-input" maxlength="${maxTitleLen}" value="${esc(o.title)}" placeholder="Option ${oIdx + 1}" oninput="updateOptTitle(${idx}, ${oIdx}, this.value)" />
+                  <button type="button" class="gf-opt-remove" title="Remove option" onclick="removeStepOption(${idx}, ${oIdx})">×</button>
                 </div>
               `).join('')}
+              ${opts.length < maxOpts ? `
+                <button type="button" class="gf-add-opt" onclick="addStepOption(${idx})">
+                  <span>${s.type === 'buttons' ? '○' : '+'}</span> Add option <span style="color:var(--muted);font-weight:400;">(${opts.length}/${maxOpts} max)</span>
+                </button>` : `<div style="font-size:11px;color:var(--muted);margin-top:6px;">Maximum ${maxOpts} ${s.type === 'buttons' ? 'quick buttons' : 'dropdown items'} reached (WhatsApp limit).</div>`}
             </div>`;
-        }
-
-        if (isComplete) {
-          extraHtml += `
+        } else if (isComplete) {
+          bodyHtml = `
             <div class="form-grid-2" style="margin-top:10px;">
               <div>
-                <label class="field-label">CTA URL Button Text (optional, max 20 chars)</label>
-                <input type="text" class="field-input" maxlength="20" value="${esc(s.cta_label || '')}" placeholder="Book Your 1-on-1 Slot" onchange="updateStepField(${idx}, 'cta_label', this.value)" />
+                <label class="field-label">Action Button Text (Optional, e.g. Book Slot)</label>
+                <input type="text" class="field-input" maxlength="20" value="${esc(s.cta_label || '')}" placeholder="Book Your 1-on-1 Slot" oninput="updateStepFieldLive(${idx}, 'cta_label', this.value)" />
               </div>
               <div>
-                <label class="field-label">CTA URL Link (optional, e.g. Calendar or Payment link)</label>
-                <input type="text" class="field-input" value="${esc(s.cta_url || '')}" placeholder="https://..." onchange="updateStepField(${idx}, 'cta_url', this.value)" />
+                <label class="field-label">Action Button Link (Calendar / Website / Pay Link)</label>
+                <input type="text" class="field-input" value="${esc(s.cta_url || '')}" placeholder="https://..." oninput="updateStepFieldLive(${idx}, 'cta_url', this.value)" />
               </div>
             </div>
             <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin-top:10px;cursor:pointer;">
               <input type="checkbox" ${s.include_social ? 'checked' : ''} onchange="updateStepField(${idx}, 'include_social', this.checked)" />
-              <span>Include "See you on the live call" &amp; Reach Skyline Social Media Links</span>
+              <span>Show Reach Skyline Website &amp; Social Media Links at the end</span>
             </label>`;
         }
 
+        let advHtml = '';
+        if (!isComplete && advOpen) {
+          const opts = s.options || [];
+          advHtml = `
+            <div class="gf-adv-box">
+              <div class="form-grid-2">
+                ${s.type === 'list' ? `
+                <div>
+                  <label class="field-label">Dropdown Button Text (WhatsApp menu button)</label>
+                  <input type="text" class="field-input" maxlength="20" value="${esc(s.button_label || 'Choose Option')}" oninput="updateStepFieldLive(${idx}, 'button_label', this.value)" />
+                </div>` : ''}
+                <div>
+                  <label class="field-label">Default Next Question</label>
+                  <select class="field-select" onchange="updateStepField(${idx}, 'next_step', this.value)">${stepJumpOptions(s.next_step || '')}</select>
+                </div>
+                <div>
+                  <label class="field-label">Report Field Name (Lead Answers label)</label>
+                  <input type="text" class="field-input" value="${esc(s.save_to || ('qualification.' + s.id))}" onchange="updateStepField(${idx}, 'save_to', this.value)" />
+                </div>
+              </div>
+              ${isChoice && opts.length ? `
+                <div style="margin-top:10px;font-size:11.5px;color:var(--gold);font-weight:600;">Per-Option Reply &amp; Skip Logic:</div>
+                ${opts.map((o, oIdx) => `
+                  <div style="display:grid;grid-template-columns:130px 1fr 180px;gap:8px;margin-top:6px;align-items:center;">
+                    <span style="font-size:12px;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(o.title)}</span>
+                    <input type="text" class="field-input" style="padding:6px 9px;font-size:12px;" value="${esc(o.reaction || '')}" placeholder="Bot reaction reply (optional)" onchange="updateOptField(${idx}, ${oIdx}, 'reaction', this.value)" />
+                    <select class="field-select" style="padding:6px 8px;font-size:12px;" onchange="updateOptField(${idx}, ${oIdx}, 'next_step', this.value)">${stepJumpOptions(o.next_step || '')}</select>
+                  </div>
+                `).join('')}
+              ` : ''}
+            </div>`;
+        }
+
         return `
-          <div class="step-card">
-            <div class="step-head">
-              <div style="display:flex;align-items:center;gap:8px;">
-                <span class="step-num">Step ${idx + 1}</span>
-                <strong>${esc(s.title)}</strong>
-              </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                ${idx > 0 ? `<button type="button" class="btn-dark" style="padding:4px 8px;" onclick="moveStep(${idx}, -1)">↑</button>` : ''}
-                ${idx < steps.length - 1 ? `<button type="button" class="btn-dark" style="padding:4px 8px;" onclick="moveStep(${idx}, 1)">↓</button>` : ''}
-                ${steps.length > 1 ? `<button type="button" class="btn-danger" style="padding:4px 9px;" onclick="deleteStep(${idx})">Delete Step</button>` : ''}
-              </div>
+          <div class="gf-card ${idx === activePreviewStepIdx ? 'gf-active' : ''}" onclick="selectPreviewStep(${idx})">
+            <div class="gf-q-badge">
+              <span class="pill">${isComplete ? 'End' : 'Q' + (idx + 1)}</span>
+              <input type="text" class="gf-short-title" value="${esc(s.title)}" placeholder="Short label (e.g. Budget)" onchange="updateStepField(${idx}, 'title', this.value); renderEditorSteps();" />
             </div>
 
-            <div class="form-grid-2">
+            <div class="gf-top-row">
+              <textarea id="msgArea_${idx}" class="field-textarea" placeholder="Type your WhatsApp question here..." oninput="updateStepFieldLive(${idx}, 'message', this.value)">${esc(s.message || '')}</textarea>
               <div>
-                <label class="field-label">Step Title</label>
-                <input type="text" class="field-input" value="${esc(s.title)}" onchange="updateStepField(${idx}, 'title', this.value); renderEditorSteps();" />
-              </div>
-              <div>
-                <label class="field-label">Question Type</label>
                 <select class="field-select" onchange="changeStepType(${idx}, this.value)">
-                  <option value="text" ${s.type === 'text' ? 'selected' : ''}>Text Reply (User types answer)</option>
-                  <option value="buttons" ${s.type === 'buttons' ? 'selected' : ''}>Clickable Buttons (Max 3)</option>
-                  <option value="list" ${s.type === 'list' ? 'selected' : ''}>Clickable List Menu (Max 10)</option>
-                  <option value="complete" ${s.type === 'complete' ? 'selected' : ''}>Final Thank You / CTA Card</option>
+                  <option value="text" ${s.type === 'text' ? 'selected' : ''}>📝 Short Answer (Text)</option>
+                  <option value="buttons" ${s.type === 'buttons' ? 'selected' : ''}>🔘 Quick Buttons (2-3)</option>
+                  <option value="list" ${s.type === 'list' ? 'selected' : ''}>🔽 Dropdown Menu (4-10)</option>
+                  <option value="complete" ${s.type === 'complete' ? 'selected' : ''}>🎉 Thank You Screen</option>
                 </select>
-              </div>
-              ${!isComplete ? `
-              <div>
-                <label class="field-label">Save Answer To (Inbox / Sheet Field)</label>
-                <input type="text" class="field-input" value="${esc(s.save_to || ('qualification.' + s.id))}" onchange="updateStepField(${idx}, 'save_to', this.value)" />
-              </div>
-              <div>
-                <label class="field-label">Default Next Step</label>
-                <select class="field-select" onchange="updateStepField(${idx}, 'next_step', this.value)">${stepJumpOptions(s.next_step || '')}</select>
-              </div>` : ''}
-            </div>
-
-            <div style="margin-top:10px;">
-              <label class="field-label">WhatsApp Message / Question Text</label>
-              <textarea id="msgArea_${idx}" class="field-textarea" onchange="updateStepField(${idx}, 'message', this.value)">${esc(s.message || '')}</textarea>
-              <div class="var-chips">
-                <span style="font-size:11px;color:var(--muted);padding-top:2px;">Insert variable:</span>
-                <button type="button" class="var-chip" onclick="insertVar(${idx}, '{first_name}')">{first_name}</button>
-                <button type="button" class="var-chip" onclick="insertVar(${idx}, '{company}')">{company}</button>
-                <button type="button" class="var-chip" onclick="insertVar(${idx}, '{role}')">{role}</button>
+                <div class="var-chips">
+                  <button type="button" class="var-chip" onclick="insertVar(${idx}, '{first_name}')">+ Name</button>
+                  <button type="button" class="var-chip" onclick="insertVar(${idx}, '{company}')">+ Company</button>
+                  <button type="button" class="var-chip" onclick="insertVar(${idx}, '{role}')">+ Role</button>
+                </div>
               </div>
             </div>
 
-            ${extraHtml}
+            ${bodyHtml}
+            ${advHtml}
+
+            <div class="gf-footer">
+              <div>
+                ${!isComplete ? `<button type="button" class="btn-dark" style="padding:5px 10px;font-size:11.5px;" onclick="toggleStepAdv(${idx})">${advOpen ? '▲ Hide' : '⚙️'} Reply / Skip Logic</button>` : '<span></span>'}
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                ${idx > 0 ? `<button type="button" class="btn-dark" style="padding:4px 8px;" title="Move Up" onclick="moveStep(${idx}, -1)">↑</button>` : ''}
+                ${idx < steps.length - 1 ? `<button type="button" class="btn-dark" style="padding:4px 8px;" title="Move Down" onclick="moveStep(${idx}, 1)">↓</button>` : ''}
+                <button type="button" class="btn-dark" style="padding:4px 9px;" title="Duplicate" onclick="duplicateStep(${idx})">📋 Copy</button>
+                ${steps.length > 1 ? `<button type="button" class="btn-danger" style="padding:4px 9px;" title="Delete" onclick="deleteStep(${idx})">🗑️</button>` : ''}
+              </div>
+            </div>
           </div>`;
       }).join('');
+
+      renderWaPhonePreview();
     }
 
     window.updateStepField = (idx, key, val) => { editingWorkflow.steps[idx][key] = val; };
+    window.updateStepFieldLive = (idx, key, val) => {
+      editingWorkflow.steps[idx][key] = val;
+      activePreviewStepIdx = idx;
+      renderWaPhonePreview();
+    };
+    window.updateOptTitle = (sIdx, oIdx, val) => {
+      const opt = editingWorkflow.steps[sIdx].options[oIdx];
+      const wasMatching = !opt.value || opt.value === opt.title;
+      opt.title = val;
+      if (wasMatching) opt.value = val;
+      activePreviewStepIdx = sIdx;
+      renderWaPhonePreview();
+    };
     window.updateOptField = (sIdx, oIdx, key, val) => { editingWorkflow.steps[sIdx].options[oIdx][key] = val; };
+    window.toggleStepAdv = (idx) => {
+      editingWorkflow.steps[idx]._advOpen = !editingWorkflow.steps[idx]._advOpen;
+      renderEditorSteps();
+    };
+    window.duplicateStep = (idx) => {
+      const clone = JSON.parse(JSON.stringify(editingWorkflow.steps[idx]));
+      clone.id = clone.id + '_copy_' + String(Date.now()).slice(-3);
+      clone.title = clone.title + ' (Copy)';
+      editingWorkflow.steps.splice(idx + 1, 0, clone);
+      activePreviewStepIdx = idx + 1;
+      renderEditorSteps();
+    };
 
     window.insertVar = (idx, token) => {
       const ta = document.getElementById(`msgArea_${idx}`);
@@ -1545,6 +1680,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       ta.value = ta.value.slice(0, start) + token + ta.value.slice(ta.selectionEnd ?? start);
       editingWorkflow.steps[idx].message = ta.value;
       ta.focus();
+      renderWaPhonePreview();
     };
 
     window.changeStepType = (idx, newType) => {
@@ -1576,20 +1712,21 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       const n = editingWorkflow.steps.length + 1;
       const newId = (type === 'complete' ? 'end_' : 'q_') + n + '_' + String(Date.now()).slice(-4);
       editingWorkflow.steps.push(type === 'complete' ? {
-        id: newId, title: 'Thank You Card', type: 'complete',
+        id: newId, title: 'Thank You Screen', type: 'complete',
         message: 'Thank you, *{first_name}*! Our team will be in touch shortly.',
         cta_label: '', cta_url: '', include_social: true,
       } : {
         id: newId, title: 'Question ' + n, type: type,
         save_to: 'qualification.' + newId,
-        message: 'Your question here...',
-        button_label: 'Select Option', section_title: 'Options',
-        options: [
+        message: 'Type your question here...',
+        button_label: 'Choose Option', section_title: 'Options',
+        options: type === 'text' ? [] : [
           { id: newId + '_1', title: 'Option 1', desc: '', value: 'Option 1', reaction: '', next_step: '' },
           { id: newId + '_2', title: 'Option 2', desc: '', value: 'Option 2', reaction: '', next_step: '' },
         ],
         next_step: '',
       });
+      activePreviewStepIdx = editingWorkflow.steps.length - 1;
       renderEditorSteps();
     };
 
@@ -1598,12 +1735,14 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       if (target < 0 || target >= editingWorkflow.steps.length) return;
       const arr = editingWorkflow.steps;
       [arr[idx], arr[target]] = [arr[target], arr[idx]];
+      activePreviewStepIdx = target;
       renderEditorSteps();
     };
 
     window.deleteStep = (idx) => {
-      if (!confirm('Delete this question step?')) return;
+      if (!confirm('Delete this question?')) return;
       editingWorkflow.steps.splice(idx, 1);
+      activePreviewStepIdx = Math.max(0, idx - 1);
       renderEditorSteps();
     };
 
