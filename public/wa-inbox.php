@@ -776,12 +776,19 @@ function sendManualWhatsAppMessage($phoneNumberId, $to, $text) {
       toggleBotBtn.textContent = chat.bot_paused ? '⏸️ Bot Paused (Resume)' : '🤖 Bot Active (Pause)';
       toggleBotBtn.className = 'action-btn' + (chat.bot_paused ? ' paused' : '');
 
-      // 24h Window Status
+      // 24h Window Status + Auto-Lock Composer after 24 hours
       if (chat.window_seconds_left > 0) {
         const hrs = Math.ceil(chat.window_seconds_left / 3600);
         windowStatus.innerHTML = `<span class="window-open">🟢 Free 24h Reply Window Open (~${hrs}h left — ₹0)</span>`;
+        replyInput.disabled = false;
+        replyInput.placeholder = 'Type a manual WhatsApp reply...';
+        sendBtn.disabled = false;
       } else {
-        windowStatus.innerHTML = `<span class="window-closed">🟠 24h Window Closed — Call customer directly (free) or wait for reply</span>`;
+        windowStatus.innerHTML = `<span class="window-closed">🔒 24h Window Closed — Call customer directly (free) or wait for their reply</span>`;
+        replyInput.disabled = true;
+        replyInput.value = '';
+        replyInput.placeholder = 'Reply locked (24h window expired — call customer or wait for reply)';
+        sendBtn.disabled = true;
       }
 
       // Lead Summary Drawer

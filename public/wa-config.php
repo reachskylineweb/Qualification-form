@@ -5,8 +5,8 @@
  */
 
 if (!defined('WA_PHONE_NUMBER_ID')) {
-    // Current Verified Test Number (+1 555-653-0558). Replace with your Telecalling Phone Number ID when live.
-    define('WA_PHONE_NUMBER_ID', '1417335641471089');
+    // Live Production Number: +91 79044 49342 (Reach Skyline | WABA: 1483011516655714)
+    define('WA_PHONE_NUMBER_ID', '1558630873991900');
 }
 
 if (!defined('WA_ACCESS_TOKEN')) {
