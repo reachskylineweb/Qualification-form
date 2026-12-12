@@ -9,6 +9,11 @@ if (!defined('WA_PHONE_NUMBER_ID')) {
     define('WA_PHONE_NUMBER_ID', '1558630873991900');
 }
 
+if (!defined('WA_PHONE_DISPLAY')) {
+    // International digits without + for wa.me links
+    define('WA_PHONE_DISPLAY', '917904449342');
+}
+
 if (!defined('WA_ACCESS_TOKEN')) {
     // Permanent Never-Expiring System User Token (Reachskyline bot)
     define('WA_ACCESS_TOKEN', 'EAAUdi2Mi71gBTPlFfJI2HfKjOULzqJEjq5qzdB7cgZBjr199WlBJvx1zkPNbLgPRTRbKg3oQh1u03OCE6uh5P5fF0VN6sneUvy1dXvI68Wm1IjwD9PlEAwqdSIXS1BLqZA8BdYp1dY4SeUJAcAZC4PswSjcRW2ZBDZBtDuQktTE4SFJUn02B42xIPik49BwZDZD');
