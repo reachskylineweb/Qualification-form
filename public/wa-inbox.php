@@ -290,14 +290,13 @@ if (isset($_GET['api'])) {
         foreach ($rawSteps as $idx => $s) {
             $sId = preg_replace('/[^a-zA-Z0-9_]/', '_', trim((string)($s['id'] ?? '')));
             if ($sId === '') $sId = 'step_' . ($idx + 1) . '_' . substr(md5(uniqid('', true)), 0, 4);
-            $sType = in_array($s['type'] ?? '', ['text', 'buttons', 'list', 'complete'], true)
+            $sType = in_array($s['type'] ?? '', ['text', 'buttons', 'list', 'multi', 'complete'], true)
                 ? $s['type']
                 : 'text';
 
             $cleanOpts = [];
-            if ($sType === 'buttons' || $sType === 'list') {
-                $maxOpts = $sType === 'buttons' ? 3 : 10;
-                foreach (array_slice($s['options'] ?? [], 0, $maxOpts) as $oIdx => $o) {
+            if ($sType === 'buttons' || $sType === 'list' || $sType === 'multi') {
+                foreach (($s['options'] ?? []) as $oIdx => $o) {
                     $oId = preg_replace('/[^a-zA-Z0-9_]/', '_', trim((string)($o['id'] ?? '')));
                     if ($oId === '') $oId = $sId . '_opt_' . ($oIdx + 1);
                     $cleanOpts[] = [
@@ -1281,8 +1280,9 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
                 <div class="gf-add-bar">
                   <button type="button" class="btn-outline" onclick="addEditorStep('text')">+ Short Answer (Text)</button>
-                  <button type="button" class="btn-outline" onclick="addEditorStep('buttons')">+ Quick Buttons (2-3)</button>
-                  <button type="button" class="btn-outline" onclick="addEditorStep('list')">+ Dropdown List (4-10)</button>
+                  <button type="button" class="btn-outline" onclick="addEditorStep('buttons')">+ Quick Buttons</button>
+                  <button type="button" class="btn-outline" onclick="addEditorStep('list')">+ Dropdown List</button>
+                  <button type="button" class="btn-outline" onclick="addEditorStep('multi')">+ Multi-Select (Checkboxes)</button>
                   <button type="button" class="btn-outline" onclick="addEditorStep('complete')">+ Thank You Screen</button>
                   <button type="button" class="btn-primary" onclick="saveCurrentWorkflow()">Save &amp; Publish Live</button>
                 </div>
@@ -2062,12 +2062,30 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
       if (s.type === 'text') {
         html += `<div style="align-self:flex-end;background:#d9fdd3;color:#111b21;padding:7px 11px;border-radius:10px;font-size:12px;margin-top:6px;box-shadow:0 1px 1px rgba(0,0,0,0.08);">Customer types answer here...</div>`;
+      } else if (s.type === 'multi') {
+        const opts = s.options || [];
+        html += `<div class="wa-prev-sheet">` + opts.map((o, i) =>
+          `<div class="wa-prev-sheet-row"><span><strong>${i + 1}.</strong> ${esc(o.title || 'Option')}</span><span style="color:#008069;">☑</span></div>`
+        ).join('') + `</div>`;
+        html += `<div style="align-self:flex-end;background:#d9fdd3;color:#111b21;padding:6px 10px;border-radius:10px;font-size:11.5px;margin-top:6px;">Reply: 1, 3 (Multiple allowed)</div>`;
       } else if (s.type === 'buttons') {
-        html += (s.options || []).slice(0, 3).map(o => `<div class="wa-prev-btn">↩ ${esc(o.title || 'Option')}</div>`).join('');
+        const opts = s.options || [];
+        const useNumbered = opts.length > 3 || opts.some(o => (o.title || '').trim().length > 20);
+        if (useNumbered) {
+          html += `<div class="wa-prev-sheet">` + opts.map((o, i) =>
+            `<div class="wa-prev-sheet-row"><span><strong>${i + 1}.</strong> ${esc(o.title || 'Option')}</span><span style="color:#008069;">○</span></div>`
+          ).join('') + `</div>`;
+        } else {
+          html += opts.map(o => `<div class="wa-prev-btn">↩ ${esc(o.title || 'Option')}</div>`).join('');
+        }
       } else if (s.type === 'list') {
-        html += `<div class="wa-prev-list-btn">☰ ${esc(s.button_label || 'Choose Option')}</div>`;
-        html += `<div class="wa-prev-sheet">` + (s.options || []).slice(0, 10).map(o =>
-          `<div class="wa-prev-sheet-row"><span>${esc(o.title || 'Option')}</span><span style="color:#008069;">○</span></div>`
+        const opts = s.options || [];
+        const useNumbered = opts.length > 10 || opts.some(o => (o.title || '').trim().length > 24);
+        if (!useNumbered) {
+          html += `<div class="wa-prev-list-btn">☰ ${esc(s.button_label || 'Choose Option')}</div>`;
+        }
+        html += `<div class="wa-prev-sheet">` + opts.map((o, i) =>
+          `<div class="wa-prev-sheet-row"><span>${useNumbered ? '<strong>' + (i + 1) + '.</strong> ' : ''}${esc(o.title || 'Option')}</span><span style="color:#008069;">○</span></div>`
         ).join('') + `</div>`;
       } else if (s.type === 'complete' && s.cta_url) {
         html += `<div class="wa-prev-btn">↗ ${esc(s.cta_label || 'Open Link')}</div>`;
@@ -2095,10 +2113,8 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       };
 
       container.innerHTML = steps.map((s, idx) => {
-        const isChoice = s.type === 'buttons' || s.type === 'list';
+        const isChoice = s.type === 'buttons' || s.type === 'list' || s.type === 'multi';
         const isComplete = s.type === 'complete';
-        const maxOpts = s.type === 'buttons' ? 3 : 10;
-        const maxTitleLen = s.type === 'buttons' ? 20 : 24;
         const advOpen = !!s._advOpen;
 
         let bodyHtml = '';
@@ -2106,19 +2122,28 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
           bodyHtml = `<div class="gf-text-preview">Short answer text (Customer replies freely in WhatsApp)</div>`;
         } else if (isChoice) {
           const opts = s.options || [];
+          const hasLongOpt = opts.some(o => (o.title || '').trim().length > (s.type === 'buttons' ? 20 : 24));
+          const exceedsInteractive = (s.type === 'buttons' && (opts.length > 3 || hasLongOpt)) || (s.type === 'list' && (opts.length > 10 || hasLongOpt));
           bodyHtml = `
             <div style="margin-top:8px;">
               ${opts.map((o, oIdx) => `
                 <div class="gf-opt-row">
-                  <span class="gf-opt-bullet">${s.type === 'buttons' ? '○' : (oIdx + 1) + '.'}</span>
-                  <input type="text" class="gf-opt-input" maxlength="${maxTitleLen}" value="${esc(o.title)}" placeholder="Option ${oIdx + 1}" oninput="updateOptTitle(${idx}, ${oIdx}, this.value)" />
-                  <button type="button" class="gf-opt-remove" title="Remove option" onclick="removeStepOption(${idx}, ${oIdx})">×</button>
+                  <span class="gf-opt-bullet">${s.type === 'multi' ? '☑' : (s.type === 'buttons' ? '○' : (oIdx + 1) + '.')}</span>
+                  <input type="text" class="gf-opt-input" maxlength="120" value="${esc(o.title)}" placeholder="Option ${oIdx + 1}" oninput="updateOptTitle(${idx}, ${oIdx}, this.value)" />
+                  <div style="display:flex;gap:3px;align-items:center;">
+                    ${oIdx > 0 ? `<button type="button" class="gf-opt-remove" title="Move option up" onclick="moveStepOption(${idx}, ${oIdx}, -1)" style="font-size:12px;">↑</button>` : ''}
+                    ${oIdx < opts.length - 1 ? `<button type="button" class="gf-opt-remove" title="Move option down" onclick="moveStepOption(${idx}, ${oIdx}, 1)" style="font-size:12px;">↓</button>` : ''}
+                    <button type="button" class="gf-opt-remove" title="Remove option" onclick="removeStepOption(${idx}, ${oIdx})">×</button>
+                  </div>
                 </div>
               `).join('')}
-              ${opts.length < maxOpts ? `
-                <button type="button" class="gf-add-opt" onclick="addStepOption(${idx})">
-                  <span>+</span> Add option <span style="color:var(--muted);font-weight:400;">(${opts.length}/${maxOpts} max)</span>
-                </button>` : `<div style="font-size:11px;color:var(--muted);margin-top:6px;">Maximum ${maxOpts} ${s.type === 'buttons' ? 'buttons' : 'dropdown items'} reached (WhatsApp limit).</div>`}
+              <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:6px;">
+                <button type="button" class="gf-add-opt" style="margin-top:0;" onclick="addStepOption(${idx})">
+                  <span>+</span> Add option <span style="color:var(--muted);font-weight:400;">(${opts.length} added — unlimited)</span>
+                </button>
+                ${opts.length > 1 ? `<button type="button" class="btn-outline" style="padding:3px 9px;font-size:11px;" onclick="sortStepOptions(${idx})">Sort A–Z</button>` : ''}
+              </div>
+              ${s.type === 'multi' ? `<div style="font-size:11px;color:var(--primary);margin-top:6px;">Customers can pick multiple options by replying e.g. <strong>1, 3, 5</strong>.</div>` : (exceedsInteractive ? `<div style="font-size:11px;color:#0284c7;margin-top:6px;">Tip: Longer names or 10+ options automatically send as a clean numbered menu in WhatsApp (no cutoff).</div>` : '')}
             </div>`;
         } else if (isComplete) {
           bodyHtml = `
@@ -2183,8 +2208,9 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
               <div>
                 <select class="field-select" style="background:#fff;" onchange="changeStepType(${idx}, this.value)">
                   <option value="text" ${s.type === 'text' ? 'selected' : ''}>Short Answer (Text)</option>
-                  <option value="buttons" ${s.type === 'buttons' ? 'selected' : ''}>Quick Buttons (2-3)</option>
-                  <option value="list" ${s.type === 'list' ? 'selected' : ''}>Dropdown Menu (4-10)</option>
+                  <option value="buttons" ${s.type === 'buttons' ? 'selected' : ''}>Quick Buttons (Single)</option>
+                  <option value="list" ${s.type === 'list' ? 'selected' : ''}>Dropdown Menu (Single)</option>
+                  <option value="multi" ${s.type === 'multi' ? 'selected' : ''}>Multiple Choice (Select Many)</option>
                   <option value="complete" ${s.type === 'complete' ? 'selected' : ''}>Thank You Screen</option>
                 </select>
                 <div class="var-chips">
@@ -2256,7 +2282,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     window.changeStepType = (idx, newType) => {
       const step = editingWorkflow.steps[idx];
       step.type = newType;
-      if ((newType === 'buttons' || newType === 'list') && (!step.options || !step.options.length)) {
+      if ((newType === 'buttons' || newType === 'list' || newType === 'multi') && (!step.options || !step.options.length)) {
         step.options = [
           { id: step.id + '_1', title: 'Option 1', desc: '', value: 'Option 1', reaction: '', next_step: '' },
           { id: step.id + '_2', title: 'Option 2', desc: '', value: 'Option 2', reaction: '', next_step: '' },
@@ -2271,6 +2297,23 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       const n = step.options.length + 1;
       step.options.push({ id: step.id + '_opt_' + Date.now() + '_' + n, title: 'Option ' + n, desc: '', value: 'Option ' + n, reaction: '', next_step: '' });
       renderEditorSteps();
+    };
+
+    window.moveStepOption = (sIdx, oIdx, dir) => {
+      const opts = editingWorkflow.steps[sIdx]?.options;
+      if (!opts) return;
+      const target = oIdx + dir;
+      if (target < 0 || target >= opts.length) return;
+      [opts[oIdx], opts[target]] = [opts[target], opts[oIdx]];
+      renderEditorSteps();
+    };
+
+    window.sortStepOptions = (sIdx) => {
+      const opts = editingWorkflow.steps[sIdx]?.options;
+      if (!opts || opts.length < 2) return;
+      opts.sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), undefined, { sensitivity: 'base' }));
+      renderEditorSteps();
+      showToast('Options sorted A–Z!');
     };
 
     window.removeStepOption = (sIdx, oIdx) => {

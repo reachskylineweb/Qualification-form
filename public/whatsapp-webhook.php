@@ -249,6 +249,24 @@ if ($stepType === 'text') {
     saveAnswerToSession($session, $saveTo, $savedValue);
     $reaction = renderTemplateText($stepObj['reaction'] ?? '', $session, $savedValue);
     $overrideNextId = trim((string)($stepObj['next_step'] ?? ''));
+} elseif ($stepType === 'multi') {
+    $options = $stepObj['options'] ?? [];
+    $matchedList = findAllMatchedOptions($options, $userText);
+
+    if (empty($matchedList)) {
+        sendWorkflowStep($activePhoneNumberId, $fromPhone, $stepObj, $session, "Please reply with the number(s) or option name(s) below (e.g. 1 or 1, 3) 👇");
+        echo json_encode(['status' => 'multi_option_reprompt']);
+        exit;
+    }
+
+    $vals = array_map(function ($m) {
+        return $m['value'] ?? $m['title'] ?? '';
+    }, $matchedList);
+    $savedValue = implode(', ', array_filter($vals));
+    saveAnswerToSession($session, $saveTo, $savedValue);
+
+    $reaction = renderTemplateText($stepObj['reaction'] ?? '', $session, $savedValue);
+    $overrideNextId = trim((string)($stepObj['next_step'] ?? ''));
 } elseif ($stepType === 'buttons' || $stepType === 'list') {
     $options = $stepObj['options'] ?? [];
     $matchedOpt = findMatchedOption($options, $selectedId, $userText);
@@ -334,15 +352,61 @@ function renderTemplateText($text, $session, $lastAnswer = '') {
     return strtr((string)$text, $replacements);
 }
 
+function sendNumberedMenu($phoneNumberId, $to, $bodyText, $options, $isMulti = false) {
+    $lines = [$bodyText];
+    if ($isMulti) {
+        $lines[] = "_(Reply with one or more numbers separated by comma — e.g. 1 or 1, 3)_";
+    } else {
+        $lines[] = "_(Reply with the number or option name)_";
+    }
+    $optLabels = [];
+    $menuItems = [];
+    foreach ($options as $idx => $opt) {
+        $num = $idx + 1;
+        $title = trim((string)($opt['title'] ?? ('Option ' . $num)));
+        $menuItems[] = "*{$num}.* {$title}";
+        $optLabels[] = "{$num}. {$title}";
+    }
+    $lines[] = implode("\n", $menuItems);
+    $fullMsg = implode("\n\n", $lines);
+    $res = callMetaGraphApi($phoneNumberId, [
+        'messaging_product' => 'whatsapp',
+        'recipient_type' => 'individual',
+        'to' => $to,
+        'type' => 'text',
+        'text' => ['preview_url' => false, 'body' => $fullMsg],
+    ]);
+    recordOutgoingBotHistory($bodyText, $optLabels);
+    return $res;
+}
+
 function sendWorkflowStep($phoneNumberId, $to, $stepObj, $session, $reaction = '') {
     $rawBody = renderTemplateText($stepObj['message'] ?? '', $session);
     $body = trim($reaction) !== '' ? (trim($reaction) . "\n\n" . $rawBody) : $rawBody;
     $type = $stepObj['type'] ?? 'text';
+    $allOpts = $stepObj['options'] ?? [];
+
+    if ($type === 'multi') {
+        sendNumberedMenu($phoneNumberId, $to, $body, $allOpts, true);
+        return;
+    }
 
     if ($type === 'buttons') {
+        $exceedsMeta = count($allOpts) > 3;
+        if (!$exceedsMeta) {
+            foreach ($allOpts as $opt) {
+                if (safeStrLen(trim((string)($opt['title'] ?? ''))) > 20) {
+                    $exceedsMeta = true;
+                    break;
+                }
+            }
+        }
+        if ($exceedsMeta) {
+            sendNumberedMenu($phoneNumberId, $to, $body, $allOpts, false);
+            return;
+        }
         $buttons = [];
-        $opts = array_slice($stepObj['options'] ?? [], 0, 3);
-        foreach ($opts as $idx => $opt) {
+        foreach ($allOpts as $idx => $opt) {
             $buttons[] = [
                 'type' => 'reply',
                 'reply' => [
@@ -353,9 +417,21 @@ function sendWorkflowStep($phoneNumberId, $to, $stepObj, $session, $reaction = '
         }
         sendWhatsAppButtons($phoneNumberId, $to, $body, $buttons);
     } elseif ($type === 'list') {
+        $exceedsMeta = count($allOpts) > 10;
+        if (!$exceedsMeta) {
+            foreach ($allOpts as $opt) {
+                if (safeStrLen(trim((string)($opt['title'] ?? ''))) > 24) {
+                    $exceedsMeta = true;
+                    break;
+                }
+            }
+        }
+        if ($exceedsMeta) {
+            sendNumberedMenu($phoneNumberId, $to, $body, $allOpts, false);
+            return;
+        }
         $rows = [];
-        $opts = array_slice($stepObj['options'] ?? [], 0, 10);
-        foreach ($opts as $idx => $opt) {
+        foreach ($allOpts as $idx => $opt) {
             $row = [
                 'id' => ($opt['id'] ?? ('row_' . $idx)),
                 'title' => safeSubStr($opt['title'] ?? 'Option', 0, 24),
@@ -680,7 +756,14 @@ function saveSession($file, $session) {
 }
 
 function findMatchedOption($options, $selectedId, $userText) {
-    $lower = strtolower(trim((string)$userText));
+    $trimmed = trim((string)$userText);
+    if (preg_match('/^\d+$/', $trimmed)) {
+        $idx = ((int)$trimmed) - 1;
+        if (isset($options[$idx])) {
+            return $options[$idx];
+        }
+    }
+    $lower = strtolower($trimmed);
     foreach ($options as $opt) {
         if ($selectedId !== '' && ($opt['id'] ?? '') === $selectedId) {
             return $opt;
@@ -692,6 +775,43 @@ function findMatchedOption($options, $selectedId, $userText) {
         }
     }
     return null;
+}
+
+function findAllMatchedOptions($options, $userText) {
+    $trimmed = trim((string)$userText);
+    if ($trimmed === '') return [];
+
+    $matched = [];
+    $seenIdx = [];
+    $tokens = preg_split('/[,;\n&]+/', $trimmed);
+    if (count($tokens) === 1 && preg_match('/^\d+(\s+\d+)+$/', $trimmed)) {
+        $tokens = preg_split('/\s+/', $trimmed);
+    }
+
+    foreach ($tokens as $rawTok) {
+        $tok = trim($rawTok);
+        if ($tok === '') continue;
+        if (preg_match('/^(\d+)\.?$/', $tok, $m)) {
+            $idx = ((int)$m[1]) - 1;
+            if (isset($options[$idx]) && !isset($seenIdx[$idx])) {
+                $seenIdx[$idx] = true;
+                $matched[] = $options[$idx];
+            }
+            continue;
+        }
+        $tokLower = strtolower($tok);
+        foreach ($options as $idx => $opt) {
+            if (isset($seenIdx[$idx])) continue;
+            $titleLower = strtolower(trim((string)($opt['title'] ?? '')));
+            $valLower = strtolower(trim((string)($opt['value'] ?? '')));
+            if ($titleLower === $tokLower || $valLower === $tokLower || ($tokLower !== '' && strpos($titleLower, $tokLower) !== false)) {
+                $seenIdx[$idx] = true;
+                $matched[] = $opt;
+                break;
+            }
+        }
+    }
+    return $matched;
 }
 
 function safeStrLen($str) {
