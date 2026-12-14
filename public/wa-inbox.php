@@ -76,7 +76,7 @@ if (isset($_GET['api'])) {
 
             $phone = (string)$data['profile']['phone'];
             $name = (string)($data['profile']['name'] ?: $phone);
-            $bizName = (string)($data['profile']['businessName'] ?? '');
+            $bizName = (string)($data['profile']['businessName'] ?: ($data['qualification']['industry'] ?? ''));
             $designation = (string)($data['profile']['designation'] ?? '');
 
             if ($searchQ !== '') {
