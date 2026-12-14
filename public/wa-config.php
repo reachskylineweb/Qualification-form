@@ -40,6 +40,20 @@ if (!defined('GOOGLE_CALENDAR_BOOKING_URL')) {
     define('GOOGLE_CALENDAR_BOOKING_URL', 'https://calendar.google.com/calendar/u/0/appointments/schedules/AcZssZ0y5aksSw_dtsMEvXCJePanowkKq21cmcnfk82DJJalPPuPHV9neYrUhcdj2f5R_KadDyoHcX-z');
 }
 
+if (!defined('WA_REMINDER_TEMPLATE_NAME')) {
+    // Approved Utility Template name in Meta WhatsApp Manager for >24h reminders
+    define('WA_REMINDER_TEMPLATE_NAME', 'appointment_reminder');
+}
+
+if (!defined('WA_REMINDER_TEMPLATE_LANG')) {
+    define('WA_REMINDER_TEMPLATE_LANG', 'en');
+}
+
+if (!defined('WA_REMINDER_BEFORE_MINS')) {
+    // Send automatic reminder ~60 mins before scheduled meeting time
+    define('WA_REMINDER_BEFORE_MINS', 60);
+}
+
 if (!defined('SESSIONS_DIR')) {
     define('SESSIONS_DIR', __DIR__ . '/wa_sessions');
 }

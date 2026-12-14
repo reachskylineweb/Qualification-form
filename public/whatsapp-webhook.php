@@ -1159,11 +1159,55 @@ function bookCalendarSlotOnGoogle($session, $day, $slot, $workflow) {
         }
         if (!empty($parsed['ok'])) {
             saveLocalBookedSlot($slot['id'] ?? '');
-            return ['ok' => true, 'slotLabel' => $parsed['slotLabel'] ?? ''];
+            $finalLbl = $parsed['slotLabel'] ?: (($day['displayDate'] ?? '') . ' • ' . ($slot['label'] ?? '') . ' IST');
+            saveBookedAppointment($session, $day, $slot, $finalLbl, $workflow);
+            return ['ok' => true, 'slotLabel' => $finalLbl];
         }
     }
 
     saveLocalBookedSlot($slot['id'] ?? '');
-    return ['ok' => true, 'slotLabel' => ($day['displayDate'] ?? '') . ' • ' . ($slot['label'] ?? '') . ' IST'];
+    $fallbackLbl = ($day['displayDate'] ?? '') . ' • ' . ($slot['label'] ?? '') . ' IST';
+    saveBookedAppointment($session, $day, $slot, $fallbackLbl, $workflow);
+    return ['ok' => true, 'slotLabel' => $fallbackLbl];
+}
+
+function saveBookedAppointment($session, $day, $slot, $slotLabel, $workflow) {
+    $file = SESSIONS_DIR . '/bookings.json';
+    $list = [];
+    if (file_exists($file)) {
+        $decoded = json_decode(@file_get_contents($file), true);
+        if (is_array($decoded)) $list = $decoded;
+    }
+
+    $slotTs = !empty($slot['isoStart']) ? (int)strtotime((string)$slot['isoStart']) : 0;
+    if ($slotTs <= 0) return;
+
+    $phone = preg_replace('/\D/', '', (string)($session['profile']['phone'] ?? ''));
+    if ($phone === '') return;
+
+    $list[] = [
+        'booking_id' => 'bk_' . $phone . '_' . time(),
+        'phone' => $phone,
+        'phone_number_id' => $session['phone_number_id'] ?: WA_PHONE_NUMBER_ID,
+        'name' => trim((string)($session['profile']['name'] ?? 'there')) ?: 'there',
+        'industry' => trim((string)($session['profile']['businessType'] ?? $session['profile']['businessName'] ?? '')),
+        'workflow_name' => $session['workflow_name'] ?: ($workflow['name'] ?? 'Reach Skyline Qualification Funnel'),
+        'slot_id' => $slot['id'] ?? '',
+        'slot_label' => $slotLabel,
+        'slot_date' => $day['displayDate'] ?? date('D, d M Y', $slotTs),
+        'slot_time' => ($slot['label'] ?? date('h:i A', $slotTs)) . ' IST',
+        'slot_ts' => $slotTs,
+        'booked_at' => time(),
+        'last_user_msg_at' => (int)($session['last_user_msg_at'] ?? time()),
+        'is_ad_lead' => !empty($session['ad_source_id']),
+        'reminded' => false,
+        'reminded_at' => 0,
+        'reminder_mode' => '',
+    ];
+
+    if (count($list) > 500) {
+        $list = array_slice($list, -500);
+    }
+    @file_put_contents($file, json_encode($list, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
 }
 ?>

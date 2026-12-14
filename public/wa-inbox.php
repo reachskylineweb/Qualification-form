@@ -1422,6 +1422,23 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 </div>
               </div>
             </div>
+
+            <div class="card-box">
+              <h2 style="font-size:16px;font-weight:700;margin-bottom:6px;">Automated Appointment Reminders (Multi-Day Ready)</h2>
+              <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px;">
+                Even if a customer books on Monday for Wednesday, reminders auto-send ~1 hour before the slot (free inside 24h/72h Ad window, or via Utility Template if later).
+              </p>
+              <label class="field-label">1. cPanel Cron Command (Run Every 15 Minutes)</label>
+              <div class="wf-link-box" style="margin-bottom:10px;">
+                <span>*/15 * * * * curl -s "https://reachskyline.com/chat-session/wa-reminders.php?key=<?= htmlspecialchars(WA_VERIFY_TOKEN) ?>" &gt;/dev/null 2&gt;&amp;1</span>
+                <button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="copyText('curl -s &quot;https://reachskyline.com/chat-session/wa-reminders.php?key=<?= htmlspecialchars(WA_VERIFY_TOKEN) ?>&quot; >/dev/null 2>&1')">Copy</button>
+              </div>
+              <label class="field-label">2. Meta Utility Template (Create Once in WhatsApp Manager: Category = Utility, Name = <code><?= htmlspecialchars(WA_REMINDER_TEMPLATE_NAME) ?></code>)</label>
+              <div class="wf-link-box">
+                <span>Hi {{1}}, gentle reminder for your 1-on-1 Reach Skyline Discovery Meet on {{2}} at {{3}}. See you in the meet!</span>
+                <button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="copyText('Hi {{1}}, gentle reminder for your 1-on-1 Reach Skyline Discovery Meet on {{2}} at {{3}}. See you in the meet!')">Copy</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
