@@ -52,6 +52,9 @@ export async function syncLeadData(stage, payload) {
   const sessionId = getOrCreateSessionId();
   const record = {
     action: 'UPSERT_LEAD',
+    source: 'Website',
+    workflowName: 'Website Funnel',
+    sheetTab: 'Website Funnel',
     sessionId,
     stage,
     lastStep: payload?.lastStep || stage,
@@ -165,6 +168,9 @@ export function syncLeadBeacon(stage, payload) {
   try {
     const record = {
       action: 'UPSERT_LEAD',
+      source: 'Website',
+      workflowName: 'Website Funnel',
+      sheetTab: 'Website Funnel',
       sessionId: getOrCreateSessionId(),
       stage,
       lastStep: payload?.lastStep || stage,

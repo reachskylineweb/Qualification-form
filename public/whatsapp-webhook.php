@@ -181,12 +181,12 @@ if ($session['step'] === 'start') {
         $session['step'] = 'completed';
         saveSession($sessionFile, $session);
         sendCompletionStep($activePhoneNumberId, $fromPhone, $firstStep, $session, '');
-        syncToGoogleSheet($session, 'COMPLETED', "WhatsApp [{$workflow['name']}]: Completed");
+        syncToGoogleSheet($session, 'COMPLETED', "WhatsApp [{$workflow['name']}]: Completed", $workflow);
     } else {
         $session['step'] = $firstStep['id'];
         saveSession($sessionFile, $session);
         sendWorkflowStep($activePhoneNumberId, $fromPhone, $firstStep, $session, '');
-        syncToGoogleSheet($session, 'WA_STARTED', "WhatsApp [{$workflow['name']}]: Started ({$firstStep['title']})");
+        syncToGoogleSheet($session, 'WA_STARTED', "WhatsApp [{$workflow['name']}]: Started ({$firstStep['title']})", $workflow);
     }
 
     echo json_encode(['status' => 'ok', 'workflow' => $workflow['id'], 'step' => $session['step']]);
@@ -282,7 +282,7 @@ if ($nextStepId === 'completed') {
     if ($reaction !== '') {
         sendWhatsAppText($activePhoneNumberId, $fromPhone, $reaction);
     }
-    syncToGoogleSheet($session, 'COMPLETED', "WhatsApp [{$workflow['name']}]: Completed");
+    syncToGoogleSheet($session, 'COMPLETED', "WhatsApp [{$workflow['name']}]: Completed", $workflow);
     echo json_encode(['status' => 'ok', 'step' => 'completed']);
     exit;
 }
@@ -298,7 +298,7 @@ if (!$nextStepObj || ($nextStepObj['type'] ?? '') === 'complete') {
     } elseif ($reaction !== '') {
         sendWhatsAppText($activePhoneNumberId, $fromPhone, $reaction);
     }
-    syncToGoogleSheet($session, 'COMPLETED', "WhatsApp [{$workflow['name']}]: Completed ({$savedValue})");
+    syncToGoogleSheet($session, 'COMPLETED', "WhatsApp [{$workflow['name']}]: Completed ({$savedValue})", $workflow);
 } else {
     $session['step'] = $nextStepId;
     saveSession($sessionFile, $session);
@@ -306,7 +306,8 @@ if (!$nextStepObj || ($nextStepObj['type'] ?? '') === 'complete') {
     syncToGoogleSheet(
         $session,
         'CHAT_STEP_' . strtoupper($curStepId),
-        "WhatsApp [{$workflow['name']}]: Answered {$stepObj['title']} -> {$nextStepObj['title']}"
+        "WhatsApp [{$workflow['name']}]: Answered {$stepObj['title']} -> {$nextStepObj['title']}",
+        $workflow
     );
 }
 
@@ -537,16 +538,63 @@ function callMetaGraphApi($phoneNumberId, $data) {
 
 // ==================== GOOGLE SHEETS REAL-TIME SYNC ====================
 
-function syncToGoogleSheet($session, $stage, $lastStep) {
+function buildSheetTabName($workflowName) {
+    $clean = preg_replace('/[:\\\\\\/\\?\\*\\[\\]]+/', ' ', trim((string)$workflowName));
+    $clean = preg_replace('/\s+/', ' ', $clean);
+    if ($clean === '') {
+        $clean = 'Qualification Funnel';
+    }
+    $tab = 'WA - ' . $clean;
+    return safeSubStr($tab, 0, 90);
+}
+
+function buildReadableAnswersMap($session, $workflow) {
+    $map = [];
+    if (!is_array($workflow) || empty($workflow['steps'])) {
+        return $map;
+    }
+    foreach ($workflow['steps'] as $idx => $step) {
+        if (($step['type'] ?? '') === 'complete') continue;
+        $saveTo = trim((string)($step['save_to'] ?? ('qualification.' . ($step['id'] ?? ('step_' . ($idx + 1))))));
+        $val = '';
+        if (strpos($saveTo, 'profile.') === 0) {
+            $k = substr($saveTo, 8);
+            $val = $session['profile'][$k] ?? '';
+            if ($k === 'businessType' && $val === 'WhatsApp Funnel Lead') {
+                $val = '';
+            }
+        } else {
+            $k = strpos($saveTo, 'qualification.') === 0 ? substr($saveTo, 14) : $saveTo;
+            $val = $session['qualification'][$k] ?? '';
+        }
+        if (is_array($val)) {
+            $val = implode(', ', $val);
+        }
+        $valStr = trim((string)$val);
+        if ($valStr !== '') {
+            $label = trim((string)($step['title'] ?? '')) ?: ('Question ' . ($idx + 1));
+            $map[$label] = $valStr;
+        }
+    }
+    return $map;
+}
+
+function syncToGoogleSheet($session, $stage, $lastStep, $workflow = null) {
+    $wfName = $session['workflow_name'] ?: ($workflow['name'] ?? 'Reach Skyline Qualification Funnel');
+    $answersMap = buildReadableAnswersMap($session, $workflow);
     $record = [
         'action' => 'UPSERT_LEAD',
+        'source' => 'WhatsApp',
+        'workflowId' => $session['workflow_id'] ?: ($workflow['id'] ?? 'wf_qualification'),
+        'workflowName' => $wfName,
+        'sheetTab' => buildSheetTabName($wfName),
         'sessionId' => $session['session_id'],
-        'workflowName' => $session['workflow_name'] ?? 'Reach Skyline Qualification Funnel',
         'stage' => $stage,
         'lastStep' => $lastStep,
         'timestamp' => gmdate('c'),
         'profile' => $session['profile'],
         'qualification' => $session['qualification'],
+        'answersMap' => (object)$answersMap,
     ];
 
     $ch = curl_init(GOOGLE_SCRIPT_URL);
