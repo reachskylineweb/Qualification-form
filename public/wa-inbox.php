@@ -44,7 +44,7 @@ if (isset($_GET['api'])) {
     if ($apiAction === 'chats') {
         $searchQ = strtolower(trim($_GET['q'] ?? ''));
         $wfFilter = trim($_GET['wf'] ?? '');
-        $limit = 150;
+        $limit = 250;
         $files = glob(SESSIONS_DIR . '/[0-9]*.json') ?: [];
 
         usort($files, function ($a, $b) {
@@ -96,6 +96,18 @@ if (isset($_GET['api'])) {
             $lastUserAt = (int)($data['last_user_msg_at'] ?? ($data['updated_at'] ?? 0));
             $windowSecondsLeft = max(0, ($lastUserAt + 86400) - time());
 
+            $qualPreview = [];
+            if (!empty($data['qualification']) && is_array($data['qualification'])) {
+                foreach ($data['qualification'] as $qk => $qv) {
+                    if ($qk === 'appointment_booked_link_clicked') continue;
+                    $qStr = is_array($qv) ? implode(', ', $qv) : trim((string)$qv);
+                    if ($qStr !== '') {
+                        $qualPreview[] = mb_strimwidth_safe($qStr, 36);
+                    }
+                    if (count($qualPreview) >= 3) break;
+                }
+            }
+
             $chats[] = [
                 'phone_key' => $phoneKey,
                 'phone' => $phone,
@@ -107,6 +119,7 @@ if (isset($_GET['api'])) {
                 'step' => $data['step'] ?? 'start',
                 'revenue' => $data['qualification']['revenue_today'] ?? '',
                 'ad_spend' => $data['qualification']['marketing_spend'] ?? '',
+                'answers_preview' => implode(' • ', $qualPreview),
                 'bot_paused' => !empty($data['bot_paused']),
                 'updated_at' => (int)($data['updated_at'] ?? (@filemtime($file) ?: 0)),
                 'window_seconds_left' => $windowSecondsLeft,
@@ -1119,9 +1132,9 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
             <div class="search-box">
               <input type="text" id="searchInput" placeholder="Search name, company, or phone..." />
               <div class="filter-pills">
-                <button type="button" class="filter-pill active" data-status="all" onclick="setInboxStatusFilter('all')">All</button>
-                <button type="button" class="filter-pill" data-status="completed" onclick="setInboxStatusFilter('completed')">Completed</button>
-                <button type="button" class="filter-pill" data-status="progress" onclick="setInboxStatusFilter('progress')">In Progress</button>
+                <button type="button" class="filter-pill active" id="inboxPillAll" data-status="all" onclick="setInboxStatusFilter('all')">All</button>
+                <button type="button" class="filter-pill" id="inboxPillCompleted" data-status="completed" onclick="setInboxStatusFilter('completed')">Completed</button>
+                <button type="button" class="filter-pill" id="inboxPillProgress" data-status="progress" onclick="setInboxStatusFilter('progress')">Not Completed</button>
               </div>
               <select id="wfFilterSelect">
                 <option value="">All Workflows</option>
@@ -1180,11 +1193,19 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
             <div class="page-header">
               <div>
                 <h1 class="page-title">Contacts &amp; Leads</h1>
-                <p class="page-sub">Everyone who interacted with your WhatsApp bot, with collected business answers.</p>
+                <p class="page-sub">Filter by workflow &amp; completion status, inspect answers, or jump into live WhatsApp chat.</p>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                <input type="text" id="contactsSearchInput" class="field-input" style="width:240px;background:#fff;" placeholder="Filter by name, company, phone..." oninput="renderContactsTable()" />
+                <select id="contactsWfSelect" class="field-select" style="width:auto;min-width:190px;background:#fff;" onchange="renderContactsTable()">
+                  <option value="">All Workflows</option>
+                </select>
+                <input type="text" id="contactsSearchInput" class="field-input" style="width:220px;background:#fff;" placeholder="Search name, industry, phone..." oninput="renderContactsTable()" />
               </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;" id="contactsStatusPills">
+              <button type="button" class="filter-pill active" id="cPillAll" data-cstatus="all" onclick="setContactsStatusFilter('all')">All</button>
+              <button type="button" class="filter-pill" id="cPillCompleted" data-cstatus="completed" onclick="setContactsStatusFilter('completed')">Completed</button>
+              <button type="button" class="filter-pill" id="cPillProgress" data-cstatus="progress" onclick="setContactsStatusFilter('progress')">Not Completed</button>
             </div>
             <div class="crm-table-wrap" style="overflow-x:auto;" id="contactsTableWrap"></div>
           </div>
@@ -1386,6 +1407,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     let lastMessageCount = 0;
     let searchDebounceTimer = null;
     let inboxStatusFilter = 'all';
+    let contactsStatusFilter = 'all';
 
     let allWorkflows = [];
     let workflowStats = {};
@@ -1397,6 +1419,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     const chatListEl = document.getElementById('chatList');
     const searchInput = document.getElementById('searchInput');
     const wfFilterSelect = document.getElementById('wfFilterSelect');
+    const contactsWfSelect = document.getElementById('contactsWfSelect');
     const emptyState = document.getElementById('emptyState');
     const activeChatWrap = document.getElementById('activeChatWrap');
     const activeNameEl = document.getElementById('activeName');
@@ -1481,6 +1504,27 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       return new Date(ts * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     }
 
+    function getReadableStepTitle(wfId, stepId) {
+      if (!stepId || stepId === 'start') return 'Started';
+      if (stepId === 'completed') return 'Completed';
+      const wf = allWorkflows.find(w => w.id === wfId);
+      const step = wf?.steps?.find(s => s.id === stepId);
+      return step?.title ? ('At: ' + step.title) : stepId.replace(/_/g, ' ');
+    }
+
+    window.openWorkflowLeads = function(wfId, targetTab = 'contacts') {
+      if (targetTab === 'inbox') {
+        if (wfFilterSelect) wfFilterSelect.value = wfId || '';
+        setInboxStatusFilter('all');
+        switchTab('inbox');
+      } else {
+        if (contactsWfSelect) contactsWfSelect.value = wfId || '';
+        setContactsStatusFilter('all');
+        switchTab('contacts');
+        renderContactsTable();
+      }
+    };
+
     // ==================== DASHBOARD & CONTACTS ====================
     function renderDashboard() {
       const inProg = Math.max(0, totalLeadsCount - completedLeadsCount);
@@ -1499,7 +1543,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         wrap.innerHTML = '<div style="padding:28px;color:var(--muted);text-align:center;font-size:13px;">No WhatsApp conversations yet. Share your link to receive leads!</div>';
       } else {
         wrap.innerHTML = `<table class="crm-table">
-          <thead><tr><th>Customer</th><th>Company</th><th>Status</th><th>Last Active</th><th></th></tr></thead>
+          <thead><tr><th>Customer</th><th>Company / Industry</th><th>Status</th><th>Last Active</th><th></th></tr></thead>
           <tbody>${recent.map(c => `
             <tr>
               <td>
@@ -1512,9 +1556,9 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 </div>
               </td>
               <td>${esc(c.businessName || '-')}</td>
-              <td>${c.step === 'completed' ? '<span class="badge badge-done">Completed</span>' : `<span class="badge badge-prog">${esc(c.step)}</span>`}</td>
+              <td>${c.step === 'completed' ? '<span class="badge badge-done">Completed</span>' : `<span class="badge badge-prog">${esc(getReadableStepTitle(c.workflow_id, c.step))}</span>`}</td>
               <td style="color:var(--muted);font-size:12px;">${formatTime(c.updated_at)}</td>
-              <td style="text-align:right;"><button type="button" class="btn-outline" style="padding:4px 10px;font-size:12px;" onclick="switchTab('inbox'); selectChat('${c.phone_key}');">Open</button></td>
+              <td style="text-align:right;"><button type="button" class="btn-outline" style="padding:4px 10px;font-size:12px;" onclick="switchTab('inbox'); selectChat('${c.phone_key}');">Chat</button></td>
             </tr>`).join('')}</tbody></table>`;
       }
 
@@ -1525,6 +1569,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         wfSummaryEl.innerHTML = allWorkflows.map(w => {
           const st = workflowStats[w.id] || { leads: 0, completed: 0 };
           const pct = st.leads > 0 ? Math.round((st.completed / st.leads) * 100) : 0;
+          const inc = Math.max(0, st.leads - st.completed);
           return `
             <div style="padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
@@ -1532,29 +1577,61 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 <span class="badge ${w.enabled ? 'badge-done' : 'badge-paused'}">${w.enabled ? 'Active' : 'Paused'}</span>
               </div>
               <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-bottom:5px;">
-                <span>${st.leads} leads • ${st.completed} completed</span>
+                <span>${st.leads} leads • ${st.completed} done • ${inc} pending</span>
                 <span>${pct}%</span>
               </div>
-              <div style="width:100%;height:5px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
+              <div style="width:100%;height:5px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin-bottom:8px;">
                 <div style="width:${pct}%;height:100%;background:var(--primary);border-radius:999px;"></div>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn-outline" style="padding:3px 9px;font-size:11px;" onclick="openWorkflowLeads('${esc(w.id)}', 'inbox')">View Chats</button>
+                <button type="button" class="btn-outline" style="padding:3px 9px;font-size:11px;" onclick="openWorkflowLeads('${esc(w.id)}', 'contacts')">Filter Leads</button>
               </div>
             </div>`;
         }).join('');
       }
     }
 
+    window.setContactsStatusFilter = function(status) {
+      contactsStatusFilter = status;
+      document.querySelectorAll('#contactsStatusPills .filter-pill').forEach(p => {
+        p.classList.toggle('active', p.dataset.cstatus === status);
+      });
+      renderContactsTable();
+    };
+
     function renderContactsTable() {
       const wrap = document.getElementById('contactsTableWrap');
+      const wfFilter = contactsWfSelect ? (contactsWfSelect.value || '') : '';
       const q = (document.getElementById('contactsSearchInput')?.value || '').trim().toLowerCase();
-      const rows = allChats.filter(c =>
-        !q || (c.name || '').toLowerCase().includes(q) || (c.businessName || '').toLowerCase().includes(q) || (c.phone || '').includes(q)
-      );
+
+      const wfScoped = allChats.filter(c => {
+        const matchWf = !wfFilter || c.workflow_id === wfFilter;
+        const matchQ = !q || (c.name || '').toLowerCase().includes(q) || (c.businessName || '').toLowerCase().includes(q) || (c.phone || '').includes(q) || (c.answers_preview || '').toLowerCase().includes(q);
+        return matchWf && matchQ;
+      });
+
+      const doneCount = wfScoped.filter(c => c.step === 'completed').length;
+      const incCount = wfScoped.length - doneCount;
+      const pAll = document.getElementById('cPillAll');
+      const pDone = document.getElementById('cPillCompleted');
+      const pInc = document.getElementById('cPillProgress');
+      if (pAll) pAll.textContent = `All (${wfScoped.length})`;
+      if (pDone) pDone.textContent = `Completed (${doneCount})`;
+      if (pInc) pInc.textContent = `Not Completed (${incCount})`;
+
+      const rows = wfScoped.filter(c => {
+        if (contactsStatusFilter === 'completed') return c.step === 'completed';
+        if (contactsStatusFilter === 'progress') return c.step !== 'completed';
+        return true;
+      });
+
       if (!rows.length) {
-        wrap.innerHTML = '<div style="padding:28px;color:var(--muted);text-align:center;">No contacts found.</div>';
+        wrap.innerHTML = '<div style="padding:28px;color:var(--muted);text-align:center;">No contacts match this filter.</div>';
         return;
       }
       wrap.innerHTML = `<table class="crm-table">
-        <thead><tr><th>Contact</th><th>Company &amp; Role</th><th>Revenue / Ad Spend</th><th>Workflow</th><th>Status</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Contact</th><th>Industry / Company</th><th>Captured Answers</th><th>Workflow</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody>${rows.map(c => `
           <tr>
             <td>
@@ -1567,12 +1644,12 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
               </div>
             </td>
             <td>${esc(c.businessName || '-')}${c.designation ? '<br/><span style="color:var(--muted);font-size:11.5px;">' + esc(c.designation) + '</span>' : ''}</td>
-            <td>${c.revenue ? esc(c.revenue) : '-'}${c.ad_spend ? '<br/><span style="color:var(--muted);font-size:11.5px;">Spend: ' + esc(c.ad_spend) + '</span>' : ''}</td>
+            <td style="max-width:260px;">${c.answers_preview ? '<span style="font-size:12px;color:var(--text);">' + esc(c.answers_preview) + '</span>' : '<span style="color:var(--muted);">-</span>'}</td>
             <td><span class="badge badge-wf">${esc(c.workflow_name || '')}</span></td>
-            <td>${c.step === 'completed' ? '<span class="badge badge-done">Completed</span>' : `<span class="badge badge-prog">${esc(c.step)}</span>`}</td>
+            <td>${c.step === 'completed' ? '<span class="badge badge-done">Completed</span>' : `<span class="badge badge-prog">${esc(getReadableStepTitle(c.workflow_id, c.step))}</span>`}</td>
             <td>
               <div style="display:flex;gap:6px;">
-                <button type="button" class="btn-outline" style="padding:4px 10px;font-size:12px;" onclick="switchTab('inbox'); selectChat('${c.phone_key}');">Chat</button>
+                <button type="button" class="btn-primary" style="padding:4px 10px;font-size:12px;" onclick="switchTab('inbox'); selectChat('${c.phone_key}');">Live Chat</button>
                 <a href="tel:+${esc(c.phone)}" class="btn-outline" style="padding:4px 10px;font-size:12px;">Call</a>
               </div>
             </td>
@@ -1582,7 +1659,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     // ==================== TEAM INBOX ====================
     window.setInboxStatusFilter = function(status) {
       inboxStatusFilter = status;
-      document.querySelectorAll('.filter-pill').forEach(p => p.classList.toggle('active', p.dataset.status === status));
+      document.querySelectorAll('#panel-inbox .filter-pill').forEach(p => p.classList.toggle('active', p.dataset.status === status));
       renderChatList();
     };
 
@@ -1591,7 +1668,24 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       renderDashboard();
       if (document.getElementById('panel-contacts').classList.contains('active')) renderContactsTable();
 
-      const filtered = allChats.filter(c => {
+      const wfId = wfFilterSelect ? (wfFilterSelect.value || '') : '';
+      const q = (searchInput.value || '').trim().toLowerCase();
+      const wfScoped = allChats.filter(c => {
+        const matchWf = !wfId || c.workflow_id === wfId;
+        const matchQ = !q || (c.name || '').toLowerCase().includes(q) || (c.businessName || '').toLowerCase().includes(q) || (c.phone || '').includes(q);
+        return matchWf && matchQ;
+      });
+
+      const doneCount = wfScoped.filter(c => c.step === 'completed').length;
+      const incCount = wfScoped.length - doneCount;
+      const iAll = document.getElementById('inboxPillAll');
+      const iDone = document.getElementById('inboxPillCompleted');
+      const iInc = document.getElementById('inboxPillProgress');
+      if (iAll) iAll.textContent = `All (${wfScoped.length})`;
+      if (iDone) iDone.textContent = `Completed (${doneCount})`;
+      if (iInc) iInc.textContent = `Not Completed (${incCount})`;
+
+      const filtered = wfScoped.filter(c => {
         if (inboxStatusFilter === 'completed') return c.step === 'completed';
         if (inboxStatusFilter === 'progress') return c.step !== 'completed';
         return true;
@@ -1608,7 +1702,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
           ? '<span class="badge badge-paused">Bot Paused</span>'
           : (c.step === 'completed'
             ? '<span class="badge badge-done">Completed</span>'
-            : `<span class="badge badge-prog">${esc(c.step)}</span>`);
+            : `<span class="badge badge-prog">${esc(getReadableStepTitle(c.workflow_id, c.step))}</span>`);
         const wfBadge = c.workflow_name ? `<span class="badge badge-wf">${esc(c.workflow_name)}</span>` : '';
         const sub = [c.businessName, c.designation, '+' + c.phone].filter(Boolean).join(' • ');
         return `
@@ -1775,18 +1869,13 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
     searchInput.addEventListener('input', () => {
       clearTimeout(searchDebounceTimer);
-      searchDebounceTimer = setTimeout(() => fetchChats(), 250);
+      searchDebounceTimer = setTimeout(() => renderChatList(), 150);
     });
-    wfFilterSelect.addEventListener('change', fetchChats);
+    wfFilterSelect.addEventListener('change', () => renderChatList());
 
     async function fetchChats() {
       try {
-        const q = (searchInput.value || '').trim();
-        const wf = wfFilterSelect.value || '';
-        const params = new URLSearchParams({ api: 'chats' });
-        if (q) params.set('q', q);
-        if (wf) params.set('wf', wf);
-        const res = await fetch(`wa-inbox.php?${params.toString()}`, { cache: 'no-store' });
+        const res = await fetch('wa-inbox.php?api=chats', { cache: 'no-store' });
         if (res.status === 401) { window.location.reload(); return; }
         const json = await res.json();
         if (json.ok) {
@@ -1817,10 +1906,16 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       document.getElementById('navWfCount').textContent = allWorkflows.length;
 
       const prevFilter = wfFilterSelect.value;
-      wfFilterSelect.innerHTML = '<option value="">All Workflows</option>' + allWorkflows.map(w =>
+      const optionsHtml = '<option value="">All Workflows</option>' + allWorkflows.map(w =>
         `<option value="${esc(w.id)}">${esc(w.name)}</option>`
       ).join('');
+      wfFilterSelect.innerHTML = optionsHtml;
       wfFilterSelect.value = prevFilter;
+      if (contactsWfSelect) {
+        const prevCFilter = contactsWfSelect.value;
+        contactsWfSelect.innerHTML = optionsHtml;
+        contactsWfSelect.value = prevCFilter;
+      }
 
       const grid = document.getElementById('workflowsGrid');
       grid.innerHTML = allWorkflows.map(w => {
@@ -1857,6 +1952,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
             <div class="wf-actions">
               <button type="button" class="btn-primary" style="padding:7px 12px;font-size:12px;" onclick="openFlowEditor('${esc(w.id)}')">Edit Questions</button>
+              <button type="button" class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick="openWorkflowLeads('${esc(w.id)}', 'inbox')">Chats (${st.leads})</button>
               <button type="button" class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick="duplicateWf('${esc(w.id)}')">Duplicate</button>
               ${!w.is_default ? `<button type="button" class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick="setDefaultWf('${esc(w.id)}')">Set Default</button>` : ''}
               <button type="button" class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick="toggleWfEnabled('${esc(w.id)}', ${w.enabled ? 'false' : 'true'})">${w.enabled ? 'Pause' : 'Enable'}</button>
