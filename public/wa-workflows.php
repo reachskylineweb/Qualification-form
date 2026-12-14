@@ -16,6 +16,8 @@ function getDefaultQualificationWorkflow() {
         'description' => 'Simple 3-step qualification flow (Greeting with Name, Type of Industry, Book Appointment, Thank You).',
         'enabled' => true,
         'is_default' => true,
+        'reminder_enabled' => true,
+        'reminder_minutes' => 60,
         'keywords' => ['hi', 'hello', 'hey', 'start', '1-on-1', 'discovery', 'session', 'connect'],
         'ad_ids' => [],
         'created_at' => time(),

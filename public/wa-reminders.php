@@ -15,6 +15,7 @@
  */
 
 require_once __DIR__ . '/wa-config.php';
+require_once __DIR__ . '/wa-workflows.php';
 
 $isCli = (php_sapi_name() === 'cli');
 if (!$isCli) {
@@ -40,14 +41,29 @@ if (!is_array($bookings)) {
     exit;
 }
 
+$workflows = loadWorkflows();
 $now = time();
-$leadWindowSecs = (WA_REMINDER_BEFORE_MINS + 35) * 60; // Trigger 60-95 mins before meeting
 $sentCount = 0;
 $details = [];
 $modified = false;
 
 foreach ($bookings as $idx => &$b) {
     if (!empty($b['reminded'])) continue;
+
+    // Respect live per-workflow reminder ON/OFF & minutes setting (or booking snapshot fallback)
+    $wfId = trim((string)($b['workflow_id'] ?? ''));
+    $liveWf = $wfId !== '' ? findWorkflowById($workflows, $wfId) : null;
+    $remEnabled = $liveWf !== null
+        ? !empty($liveWf['reminder_enabled'])
+        : (!isset($b['reminder_enabled']) || !empty($b['reminder_enabled']));
+
+    if (!$remEnabled) {
+        continue;
+    }
+
+    $remMins = $liveWf !== null
+        ? max(5, (int)($liveWf['reminder_minutes'] ?? WA_REMINDER_BEFORE_MINS))
+        : max(5, (int)($b['reminder_minutes'] ?? WA_REMINDER_BEFORE_MINS));
 
     $slotTs = (int)($b['slot_ts'] ?? 0);
     if ($slotTs <= 0) continue;
@@ -57,7 +73,8 @@ foreach ($bookings as $idx => &$b) {
         continue;
     }
 
-    // Check if meeting starts within the upcoming reminder window
+    // Trigger when within (configured minutes + 20m cron buffer) before meeting
+    $leadWindowSecs = ($remMins + 20) * 60;
     if ($slotTs > ($now + $leadWindowSecs)) {
         continue;
     }

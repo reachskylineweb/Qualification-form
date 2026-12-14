@@ -345,6 +345,8 @@ if (isset($_GET['api'])) {
             'description' => trim((string)($wf['description'] ?? '')),
             'enabled' => !isset($wf['enabled']) || !empty($wf['enabled']),
             'is_default' => $isDefault,
+            'reminder_enabled' => !empty($wf['reminder_enabled']),
+            'reminder_minutes' => max(5, min(10080, (int)($wf['reminder_minutes'] ?? 60))),
             'keywords' => $cleanKeywords,
             'ad_ids' => $cleanAdIds,
             'created_at' => (int)($wf['created_at'] ?? time()),
@@ -1297,6 +1299,25 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                     </div>
                   </div>
 
+                  <div style="margin-top:12px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#f8fafc;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+                      <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--text);cursor:pointer;">
+                        <input type="checkbox" id="wfReminderEnabled" onchange="toggleWfReminderUI()" />
+                        <span>Send WhatsApp Meeting Reminder</span>
+                      </label>
+                      <div id="wfReminderMinsWrap" style="display:none;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <span style="font-size:12px;color:var(--muted);">Remind before:</span>
+                        <input type="number" id="wfReminderMins" class="field-input" min="5" max="10080" value="60" style="width:76px;padding:5px 8px;background:#fff;text-align:center;" />
+                        <span style="font-size:12px;color:var(--muted);">mins</span>
+                        <button type="button" class="var-chip" onclick="setReminderPreset(30)">30m</button>
+                        <button type="button" class="var-chip" onclick="setReminderPreset(60)">1h</button>
+                        <button type="button" class="var-chip" onclick="setReminderPreset(120)">2h</button>
+                        <button type="button" class="var-chip" onclick="setReminderPreset(1440)">1 day</button>
+                      </div>
+                      <span id="wfReminderOffHint" style="font-size:11.5px;color:var(--muted);">Reminder OFF (turn ON if this flow books calls)</span>
+                    </div>
+                  </div>
+
                   <div style="margin-top:10px;">
                     <button type="button" class="gf-add-opt" style="font-size:11.5px;color:var(--muted);" onclick="document.getElementById('advAdBox').style.display = document.getElementById('advAdBox').style.display === 'none' ? 'block' : 'none'">
                       Optional: Connect Meta Ad IDs
@@ -1989,6 +2010,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
               <span class="badge badge-wf">${stepCount} Questions</span>
               <span class="badge badge-wf">${st.leads} Leads</span>
               <span class="badge badge-done">${st.completed} Done</span>
+              ${w.reminder_enabled ? `<span class="badge badge-prog">⏰ ${w.reminder_minutes || 60}m Reminder</span>` : `<span class="badge badge-paused">Reminder OFF</span>`}
             </div>
 
             <div style="font-size:12px;color:var(--muted);">
@@ -2021,6 +2043,8 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         description: 'Quick customer enquiry form',
         enabled: true,
         is_default: false,
+        reminder_enabled: false,
+        reminder_minutes: 60,
         keywords: ['enquiry_' + String(ts).slice(-3)],
         ad_ids: [],
         steps: [
@@ -2074,11 +2098,27 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       document.getElementById('wfDescInput').value = editingWorkflow.description || '';
       document.getElementById('wfKeywordsInput').value = (editingWorkflow.keywords || []).join(', ');
       document.getElementById('wfAdIdsInput').value = (editingWorkflow.ad_ids || []).join(', ');
+      document.getElementById('wfReminderEnabled').checked = !!editingWorkflow.reminder_enabled;
+      document.getElementById('wfReminderMins').value = editingWorkflow.reminder_minutes || 60;
+      toggleWfReminderUI();
       document.getElementById('advAdBox').style.display = (editingWorkflow.ad_ids && editingWorkflow.ad_ids.length) ? 'block' : 'none';
       updateLiveTriggerLinkPreview();
       renderEditorSteps();
       switchTab('editor');
     }
+
+    window.toggleWfReminderUI = function() {
+      const on = document.getElementById('wfReminderEnabled')?.checked;
+      const wrap = document.getElementById('wfReminderMinsWrap');
+      const hint = document.getElementById('wfReminderOffHint');
+      if (wrap) wrap.style.display = on ? 'flex' : 'none';
+      if (hint) hint.style.display = on ? 'none' : 'inline';
+    };
+
+    window.setReminderPreset = function(mins) {
+      const inp = document.getElementById('wfReminderMins');
+      if (inp) inp.value = mins;
+    };
 
     window.syncMetaAndPreview = function() {
       const nameVal = document.getElementById('wfNameInput').value.trim();
@@ -2441,6 +2481,8 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       editingWorkflow.description = document.getElementById('wfDescInput').value.trim();
       editingWorkflow.keywords = document.getElementById('wfKeywordsInput').value.split(',').map(s => s.trim()).filter(Boolean);
       editingWorkflow.ad_ids = document.getElementById('wfAdIdsInput').value.split(',').map(s => s.trim()).filter(Boolean);
+      editingWorkflow.reminder_enabled = !!document.getElementById('wfReminderEnabled')?.checked;
+      editingWorkflow.reminder_minutes = Math.max(5, Math.min(10080, parseInt(document.getElementById('wfReminderMins')?.value || '60', 10) || 60));
 
       if (!editingWorkflow.name) {
         showToast('Workflow Name is required');
