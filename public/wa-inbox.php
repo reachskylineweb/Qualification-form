@@ -2181,14 +2181,15 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     };
 
     window.addEditorStep = (type) => {
-      const n = editingWorkflow.steps.length + 1;
-      const newId = (type === 'complete' ? 'end_' : 'q_') + n + '_' + String(Date.now()).slice(-4);
-      editingWorkflow.steps.push(type === 'complete' ? {
+      const steps = editingWorkflow.steps;
+      const qNum = steps.filter(s => s.type !== 'complete').length + 1;
+      const newId = (type === 'complete' ? 'end_' : 'q_') + (steps.length + 1) + '_' + String(Date.now()).slice(-4);
+      const newStep = (type === 'complete') ? {
         id: newId, title: 'Thank You Screen', type: 'complete',
         message: 'Thank you, *{first_name}*! Our team will be in touch shortly.',
         cta_label: '', cta_url: '', include_social: true,
       } : {
-        id: newId, title: 'Question ' + n, type: type,
+        id: newId, title: 'Question ' + qNum, type: type,
         save_to: 'qualification.' + newId,
         message: 'Type your question here...',
         button_label: 'Choose Option', section_title: 'Options',
@@ -2197,8 +2198,17 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
           { id: newId + '_2', title: 'Option 2', desc: '', value: 'Option 2', reaction: '', next_step: '' },
         ],
         next_step: '',
-      });
-      activePreviewStepIdx = editingWorkflow.steps.length - 1;
+      };
+
+      // Insert new questions BEFORE the first Thank You (complete) screen so End stays at the bottom
+      const endIdx = (type !== 'complete') ? steps.findIndex(s => s.type === 'complete') : -1;
+      if (endIdx !== -1) {
+        steps.splice(endIdx, 0, newStep);
+        activePreviewStepIdx = endIdx;
+      } else {
+        steps.push(newStep);
+        activePreviewStepIdx = steps.length - 1;
+      }
       renderEditorSteps();
     };
 
