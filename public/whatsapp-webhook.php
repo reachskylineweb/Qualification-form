@@ -249,6 +249,86 @@ if ($stepType === 'text') {
     saveAnswerToSession($session, $saveTo, $savedValue);
     $reaction = renderTemplateText($stepObj['reaction'] ?? '', $session, $savedValue);
     $overrideNextId = trim((string)($stepObj['next_step'] ?? ''));
+} elseif ($stepType === 'calendar_slot') {
+    $days = is_array($session['cal_days'] ?? null) ? $session['cal_days'] : [];
+    if (empty($days)) {
+        $days = fetchCalendarDays();
+        $session['cal_days'] = $days;
+    }
+
+    $selDateKey = trim((string)($session['cal_selected_date'] ?? ''));
+
+    // Stage 1: Picking a Date
+    if ($selDateKey === '') {
+        $matchedDay = findMatchedCalendarDay($days, $selectedId, $userText);
+        if (!$matchedDay) {
+            sendCalendarDatePicker($activePhoneNumberId, $fromPhone, "Please select a valid *Date* from the list below 👇", $days);
+            saveSession($sessionFile, $session);
+            echo json_encode(['status' => 'cal_date_reprompt']);
+            exit;
+        }
+        $session['cal_selected_date'] = $matchedDay['dateKey'];
+        saveSession($sessionFile, $session);
+        sendCalendarTimePicker($activePhoneNumberId, $fromPhone, $matchedDay);
+        echo json_encode(['status' => 'cal_date_picked', 'date' => $matchedDay['dateKey']]);
+        exit;
+    }
+
+    // Stage 2: Picking a Time Slot (or going back to pick another date)
+    if ($selectedId === 'cal_back_date' || stripos($userText, 'change date') !== false || strtolower(trim($userText)) === 'back') {
+        $days = fetchCalendarDays();
+        $session['cal_days'] = $days;
+        $session['cal_selected_date'] = '';
+        saveSession($sessionFile, $session);
+        sendCalendarDatePicker($activePhoneNumberId, $fromPhone, "No problem! Please choose another *Date* below 📅", $days);
+        echo json_encode(['status' => 'cal_back_to_dates']);
+        exit;
+    }
+
+    $activeDay = null;
+    foreach ($days as $d) {
+        if (($d['dateKey'] ?? '') === $selDateKey) {
+            $activeDay = $d;
+            break;
+        }
+    }
+    if (!$activeDay) {
+        $days = fetchCalendarDays();
+        $session['cal_days'] = $days;
+        $session['cal_selected_date'] = '';
+        saveSession($sessionFile, $session);
+        sendCalendarDatePicker($activePhoneNumberId, $fromPhone, "Please select an available *Date* below 👇", $days);
+        echo json_encode(['status' => 'cal_day_missing_reprompt']);
+        exit;
+    }
+
+    $slots = $activeDay['slots'] ?? [];
+    $matchedSlot = findMatchedCalendarSlot($slots, $selectedId, $userText);
+    if (!$matchedSlot) {
+        sendCalendarTimePicker($activePhoneNumberId, $fromPhone, $activeDay, "Please pick one of the available times below 👇");
+        echo json_encode(['status' => 'cal_time_reprompt']);
+        exit;
+    }
+
+    $bookRes = bookCalendarSlotOnGoogle($session, $activeDay, $matchedSlot, $workflow);
+    if (!empty($bookRes['slot_taken'])) {
+        $days = fetchCalendarDays();
+        $session['cal_days'] = $days;
+        foreach ($days as $d) {
+            if (($d['dateKey'] ?? '') === $selDateKey) { $activeDay = $d; break; }
+        }
+        saveSession($sessionFile, $session);
+        sendCalendarTimePicker($activePhoneNumberId, $fromPhone, $activeDay, "Oops! That slot was just booked. Please pick another time 👇");
+        echo json_encode(['status' => 'cal_slot_taken']);
+        exit;
+    }
+
+    $savedValue = $bookRes['slotLabel'] ?: ($activeDay['displayDate'] . ' • ' . $matchedSlot['label'] . ' IST');
+    saveAnswerToSession($session, $saveTo, $savedValue);
+    $session['qualification']['appointment_booked_link_clicked'] = 'Booked In-Chat (Google Calendar)';
+    unset($session['cal_selected_date'], $session['cal_days']);
+    $reaction = renderTemplateText($stepObj['reaction'] ?? '', $session, $savedValue);
+    $overrideNextId = trim((string)($stepObj['next_step'] ?? ''));
 } elseif ($stepType === 'multi') {
     $options = $stepObj['options'] ?? [];
     $matchedList = findAllMatchedOptions($options, $userText);
@@ -380,11 +460,19 @@ function sendNumberedMenu($phoneNumberId, $to, $bodyText, $options, $isMulti = f
     return $res;
 }
 
-function sendWorkflowStep($phoneNumberId, $to, $stepObj, $session, $reaction = '') {
+function sendWorkflowStep($phoneNumberId, $to, $stepObj, &$session, $reaction = '') {
     $rawBody = renderTemplateText($stepObj['message'] ?? '', $session);
     $body = trim($reaction) !== '' ? (trim($reaction) . "\n\n" . $rawBody) : $rawBody;
     $type = $stepObj['type'] ?? 'text';
     $allOpts = $stepObj['options'] ?? [];
+
+    if ($type === 'calendar_slot') {
+        $days = fetchCalendarDays();
+        $session['cal_days'] = $days;
+        $session['cal_selected_date'] = '';
+        sendCalendarDatePicker($phoneNumberId, $to, $body, $days);
+        return;
+    }
 
     if ($type === 'multi') {
         sendNumberedMenu($phoneNumberId, $to, $body, $allOpts, true);
@@ -658,12 +746,23 @@ function buildReadableAnswersMap($session, $workflow) {
 function syncToGoogleSheet($session, $stage, $lastStep, $workflow = null) {
     $wfName = $session['workflow_name'] ?: ($workflow['name'] ?? 'Reach Skyline Qualification Funnel');
     $answersMap = buildReadableAnswersMap($session, $workflow);
+    $wfHeaders = [];
+    if (is_array($workflow) && !empty($workflow['steps'])) {
+        foreach ($workflow['steps'] as $idx => $st) {
+            if (($st['type'] ?? '') === 'complete') continue;
+            $t = trim((string)($st['title'] ?? '')) ?: ('Question ' . ($idx + 1));
+            if (!in_array($t, $wfHeaders, true)) {
+                $wfHeaders[] = $t;
+            }
+        }
+    }
     $record = [
         'action' => 'UPSERT_LEAD',
         'source' => 'WhatsApp',
         'workflowId' => $session['workflow_id'] ?: ($workflow['id'] ?? 'wf_qualification'),
         'workflowName' => $wfName,
         'sheetTab' => buildSheetTabName($wfName),
+        'workflowHeaders' => $wfHeaders,
         'sessionId' => $session['session_id'],
         'stage' => $stage,
         'lastStep' => $lastStep,
@@ -839,5 +938,232 @@ function logWebhookDebug($msg) {
         '[' . gmdate('Y-m-d H:i:s') . '] ' . $msg . "\n",
         FILE_APPEND
     );
+}
+
+// ==================== IN-CHAT GOOGLE CALENDAR SLOT ENGINE ====================
+
+function loadLocalBookedSlots() {
+    $f = SESSIONS_DIR . '/booked_slots.json';
+    if (!file_exists($f)) return [];
+    $d = json_decode(@file_get_contents($f), true);
+    return is_array($d) ? $d : [];
+}
+
+function saveLocalBookedSlot($slotId) {
+    if (!$slotId) return;
+    $f = SESSIONS_DIR . '/booked_slots.json';
+    $list = loadLocalBookedSlots();
+    if (!in_array($slotId, $list, true)) {
+        $list[] = $slotId;
+        if (count($list) > 300) $list = array_slice($list, -300);
+        @file_put_contents($f, json_encode($list), LOCK_EX);
+    }
+}
+
+function fetchCalendarDays() {
+    $url = GOOGLE_SCRIPT_URL . (strpos(GOOGLE_SCRIPT_URL, '?') === false ? '?' : '&') . 'action=GET_CALENDAR_SLOTS';
+    $ch = curl_init($url);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+    curl_setopt($ch, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 4);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 8);
+    $res = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    $bookedLocal = loadLocalBookedSlots();
+    if ($code >= 200 && $code < 300 && $res) {
+        $parsed = json_decode($res, true);
+        if (!empty($parsed['ok']) && !empty($parsed['days']) && is_array($parsed['days'])) {
+            // Also filter out any locally booked slots just in case
+            $filteredDays = [];
+            foreach ($parsed['days'] as $day) {
+                $free = [];
+                foreach (($day['slots'] ?? []) as $sl) {
+                    if (!in_array($sl['id'] ?? '', $bookedLocal, true)) {
+                        $free[] = $sl;
+                    }
+                }
+                if (!empty($free)) {
+                    $day['slots'] = $free;
+                    $filteredDays[] = $day;
+                }
+            }
+            if (!empty($filteredDays)) return $filteredDays;
+        }
+    }
+
+    // Fallback IST schedule if Apps Script Calendar GET isn't deployed yet
+    $tz = new DateTimeZone('Asia/Kolkata');
+    $now = new DateTime('now', $tz);
+    $minTs = time() + 3600;
+    $hours = [10, 11, 12, 14, 15, 16, 17, 18];
+    $daysOut = [];
+
+    for ($offset = 0; $offset < 10 && count($daysOut) < 8; $offset++) {
+        $d = clone $now;
+        $d->modify("+{$offset} day");
+        if ((int)$d->format('w') === 0) continue; // Skip Sunday
+        $dateKey = $d->format('Y-m-d');
+        $freeSlots = [];
+        foreach ($hours as $hr) {
+            $slotStart = new DateTime($dateKey . sprintf(' %02d:00:00', $hr), $tz);
+            if ($slotStart->getTimestamp() < $minTs) continue;
+            $slotEnd = clone $slotStart;
+            $slotEnd->modify('+45 minutes');
+            $sid = $slotStart->format('Y-m-d_Hi');
+            if (in_array($sid, $bookedLocal, true)) continue;
+            $freeSlots[] = [
+                'id' => $sid,
+                'label' => $slotStart->format('h:i A'),
+                'isoStart' => $slotStart->format(DateTime::ATOM),
+                'isoEnd' => $slotEnd->format(DateTime::ATOM),
+            ];
+        }
+        if (!empty($freeSlots)) {
+            $prefix = $offset === 0 ? 'Today • ' : ($offset === 1 ? 'Tomorrow • ' : '');
+            $daysOut[] = [
+                'dateKey' => $dateKey,
+                'label' => $prefix . $d->format('D, d M'),
+                'displayDate' => $d->format('D, d M Y'),
+                'slots' => $freeSlots,
+            ];
+        }
+    }
+    return $daysOut;
+}
+
+function sendCalendarDatePicker($phoneNumberId, $to, $bodyText, $days) {
+    $rows = [];
+    foreach (array_slice($days, 0, 10) as $idx => $day) {
+        $count = count($day['slots'] ?? []);
+        $rows[] = [
+            'id' => 'calday_' . ($day['dateKey'] ?? $idx),
+            'title' => safeSubStr($day['label'] ?? $day['displayDate'], 0, 24),
+            'description' => $count . ' slot' . ($count === 1 ? '' : 's') . ' available',
+        ];
+    }
+    if (empty($rows)) {
+        sendWhatsAppText($phoneNumberId, $to, "All upcoming slots are currently full. Our team will message you shortly with fresh timings!");
+        return;
+    }
+    sendWhatsAppList($phoneNumberId, $to, $bodyText, 'Select Date', 'Available Dates', $rows);
+}
+
+function sendCalendarTimePicker($phoneNumberId, $to, $day, $prefixMsg = '') {
+    $slots = $day['slots'] ?? [];
+    $label = $day['displayDate'] ?? ($day['label'] ?? 'Selected Date');
+    $body = ($prefixMsg ? $prefixMsg . "\n\n" : '') . "📅 *{$label}*\nSelect your preferred *Time Slot* (IST) below:";
+
+    if (count($slots) <= 9) {
+        $rows = [];
+        foreach ($slots as $sl) {
+            $rows[] = [
+                'id' => 'calslot_' . ($sl['id'] ?? ''),
+                'title' => safeSubStr(($sl['label'] ?? '') . ' IST', 0, 24),
+                'description' => '45-min 1-on-1 Discovery Meet',
+            ];
+        }
+        $rows[] = [
+            'id' => 'cal_back_date',
+            'title' => '← Pick Another Date',
+            'description' => 'Go back to date list',
+        ];
+        sendWhatsAppList($phoneNumberId, $to, $body, 'Pick Time Slot', 'Open Timings', $rows);
+    } else {
+        $opts = [];
+        foreach ($slots as $sl) {
+            $opts[] = ['id' => 'calslot_' . ($sl['id'] ?? ''), 'title' => ($sl['label'] ?? '') . ' IST'];
+        }
+        $opts[] = ['id' => 'cal_back_date', 'title' => 'Pick Another Date'];
+        sendNumberedMenu($phoneNumberId, $to, $body, $opts, false);
+    }
+}
+
+function findMatchedCalendarDay($days, $selectedId, $userText) {
+    $trimmed = trim((string)$userText);
+    if (preg_match('/^\d+$/', $trimmed)) {
+        $idx = ((int)$trimmed) - 1;
+        if (isset($days[$idx])) return $days[$idx];
+    }
+    $lower = strtolower($trimmed);
+    foreach ($days as $day) {
+        if ($selectedId !== '' && $selectedId === ('calday_' . ($day['dateKey'] ?? ''))) {
+            return $day;
+        }
+        if ($lower !== '' && (
+            strtolower($day['label'] ?? '') === $lower ||
+            strtolower($day['displayDate'] ?? '') === $lower ||
+            strpos(strtolower($day['label'] ?? ''), $lower) !== false
+        )) {
+            return $day;
+        }
+    }
+    return null;
+}
+
+function findMatchedCalendarSlot($slots, $selectedId, $userText) {
+    $trimmed = trim((string)$userText);
+    if (preg_match('/^\d+$/', $trimmed)) {
+        $idx = ((int)$trimmed) - 1;
+        if (isset($slots[$idx])) return $slots[$idx];
+    }
+    $lower = strtolower(str_replace(' ist', '', $trimmed));
+    foreach ($slots as $sl) {
+        if ($selectedId !== '' && $selectedId === ('calslot_' . ($sl['id'] ?? ''))) {
+            return $sl;
+        }
+        $lbl = strtolower(trim((string)($sl['label'] ?? '')));
+        if ($lower !== '' && ($lbl === $lower || strpos($lbl, $lower) !== false)) {
+            return $sl;
+        }
+    }
+    return null;
+}
+
+function bookCalendarSlotOnGoogle($session, $day, $slot, $workflow) {
+    $industry = $session['profile']['businessType'] ?? '';
+    if ($industry === 'WhatsApp Funnel Lead') $industry = '';
+    if ($industry === '' && !empty($session['profile']['businessName'])) {
+        $industry = $session['profile']['businessName'];
+    }
+    $payload = [
+        'action' => 'BOOK_CALENDAR_SLOT',
+        'name' => $session['profile']['name'] ?? 'WhatsApp Lead',
+        'phone' => $session['profile']['phone'] ?? '',
+        'email' => $session['profile']['email'] ?? '',
+        'industry' => $industry,
+        'workflowName' => $session['workflow_name'] ?: ($workflow['name'] ?? 'Reach Skyline Qualification Funnel'),
+        'isoStart' => $slot['isoStart'] ?? '',
+        'isoEnd' => $slot['isoEnd'] ?? '',
+    ];
+
+    $ch = curl_init(GOOGLE_SCRIPT_URL);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_POST, true);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+    curl_setopt($ch, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 4);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 8);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: text/plain;charset=utf-8']);
+    $res = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($code >= 200 && $code < 300 && $res) {
+        $parsed = json_decode($res, true);
+        if (!empty($parsed['error']) && $parsed['error'] === 'slot_taken') {
+            return ['slot_taken' => true];
+        }
+        if (!empty($parsed['ok'])) {
+            saveLocalBookedSlot($slot['id'] ?? '');
+            return ['ok' => true, 'slotLabel' => $parsed['slotLabel'] ?? ''];
+        }
+    }
+
+    saveLocalBookedSlot($slot['id'] ?? '');
+    return ['ok' => true, 'slotLabel' => ($day['displayDate'] ?? '') . ' • ' . ($slot['label'] ?? '') . ' IST'];
 }
 ?>

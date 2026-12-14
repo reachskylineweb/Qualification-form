@@ -290,7 +290,7 @@ if (isset($_GET['api'])) {
         foreach ($rawSteps as $idx => $s) {
             $sId = preg_replace('/[^a-zA-Z0-9_]/', '_', trim((string)($s['id'] ?? '')));
             if ($sId === '') $sId = 'step_' . ($idx + 1) . '_' . substr(md5(uniqid('', true)), 0, 4);
-            $sType = in_array($s['type'] ?? '', ['text', 'buttons', 'list', 'multi', 'complete'], true)
+            $sType = in_array($s['type'] ?? '', ['text', 'buttons', 'list', 'multi', 'calendar_slot', 'complete'], true)
                 ? $s['type']
                 : 'text';
 
@@ -373,6 +373,38 @@ if (isset($_GET['api'])) {
         }
 
         saveWorkflows($workflows);
+
+        // Automatically sync Google Sheet tab & exact question column headers!
+        $qHeaders = [];
+        foreach ($cleanSteps as $st) {
+            if (($st['type'] ?? '') === 'complete') continue;
+            $t = trim((string)($st['title'] ?? ''));
+            if ($t !== '' && !in_array($t, $qHeaders, true)) {
+                $qHeaders[] = $t;
+            }
+        }
+        $cleanTabName = preg_replace('/[:\\\\\\/\\?\\*\\[\\]]+/', ' ', $newRecord['name']);
+        $cleanTabName = preg_replace('/\s+/', ' ', trim((string)$cleanTabName));
+        if ($cleanTabName === '') $cleanTabName = 'Qualification Funnel';
+        $sheetTab = 'WA - ' . mb_substr($cleanTabName, 0, 85, 'UTF-8');
+
+        $chSchema = curl_init(GOOGLE_SCRIPT_URL);
+        curl_setopt($chSchema, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($chSchema, CURLOPT_POST, true);
+        curl_setopt($chSchema, CURLOPT_POSTFIELDS, json_encode([
+            'action' => 'SYNC_WORKFLOW_SCHEMA',
+            'workflowName' => $newRecord['name'],
+            'sheetTab' => $sheetTab,
+            'questionHeaders' => $qHeaders,
+        ]));
+        curl_setopt($chSchema, CURLOPT_FOLLOWLOCATION, true);
+        curl_setopt($chSchema, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
+        curl_setopt($chSchema, CURLOPT_CONNECTTIMEOUT, 3);
+        curl_setopt($chSchema, CURLOPT_TIMEOUT, 6);
+        curl_setopt($chSchema, CURLOPT_HTTPHEADER, ['Content-Type: text/plain;charset=utf-8']);
+        @curl_exec($chSchema);
+        curl_close($chSchema);
+
         echo json_encode(['ok' => true, 'workflow' => $newRecord, 'workflows' => $workflows]);
         exit;
     }
@@ -1283,6 +1315,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                   <button type="button" class="btn-outline" onclick="addEditorStep('buttons')">+ Quick Buttons</button>
                   <button type="button" class="btn-outline" onclick="addEditorStep('list')">+ Dropdown List</button>
                   <button type="button" class="btn-outline" onclick="addEditorStep('multi')">+ Multi-Select (Checkboxes)</button>
+                  <button type="button" class="btn-outline" onclick="addEditorStep('calendar_slot')">+ Google Calendar Slot</button>
                   <button type="button" class="btn-outline" onclick="addEditorStep('complete')">+ Thank You Screen</button>
                   <button type="button" class="btn-primary" onclick="saveCurrentWorkflow()">Save &amp; Publish Live</button>
                 </div>
@@ -2062,6 +2095,13 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
       if (s.type === 'text') {
         html += `<div style="align-self:flex-end;background:#d9fdd3;color:#111b21;padding:7px 11px;border-radius:10px;font-size:12px;margin-top:6px;box-shadow:0 1px 1px rgba(0,0,0,0.08);">Customer types answer here...</div>`;
+      } else if (s.type === 'calendar_slot') {
+        html += `<div class="wa-prev-list-btn">📅 Select Date (Live Google Calendar)</div>`;
+        html += `<div class="wa-prev-sheet">
+          <div class="wa-prev-sheet-row"><span>Today • Mon, 14 Dec</span><span style="color:#008069;font-size:11px;">6 slots open</span></div>
+          <div class="wa-prev-sheet-row"><span>Tomorrow • Tue, 15 Dec</span><span style="color:#008069;font-size:11px;">8 slots open</span></div>
+        </div>`;
+        html += `<div style="align-self:flex-end;background:#d9fdd3;color:#111b21;padding:6px 10px;border-radius:10px;font-size:11.5px;margin-top:6px;">Next step inside chat: Pick Time (10:00 AM, 11:00 AM...)</div>`;
       } else if (s.type === 'multi') {
         const opts = s.options || [];
         html += `<div class="wa-prev-sheet">` + opts.map((o, i) =>
@@ -2120,6 +2160,8 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         let bodyHtml = '';
         if (s.type === 'text') {
           bodyHtml = `<div class="gf-text-preview">Short answer text (Customer replies freely in WhatsApp)</div>`;
+        } else if (s.type === 'calendar_slot') {
+          bodyHtml = `<div class="gf-text-preview" style="border-color:#a7f3d0;background:#ecfdf5;color:#065f46;"><strong>📅 Live In-Chat Google Calendar Booker:</strong> Automatically shows open Dates &amp; Free Time Slots inside WhatsApp without leaving the chat, and books directly onto your Google Calendar!</div>`;
         } else if (isChoice) {
           const opts = s.options || [];
           const hasLongOpt = opts.some(o => (o.title || '').trim().length > (s.type === 'buttons' ? 20 : 24));
@@ -2211,6 +2253,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                   <option value="buttons" ${s.type === 'buttons' ? 'selected' : ''}>Quick Buttons (Single)</option>
                   <option value="list" ${s.type === 'list' ? 'selected' : ''}>Dropdown Menu (Single)</option>
                   <option value="multi" ${s.type === 'multi' ? 'selected' : ''}>Multiple Choice (Select Many)</option>
+                  <option value="calendar_slot" ${s.type === 'calendar_slot' ? 'selected' : ''}>Google Calendar Slot (In-Chat)</option>
                   <option value="complete" ${s.type === 'complete' ? 'selected' : ''}>Thank You Screen</option>
                 </select>
                 <div class="var-chips">
@@ -2329,6 +2372,13 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         id: newId, title: 'Thank You Screen', type: 'complete',
         message: 'Thank you, *{first_name}*! Our team will be in touch shortly.',
         cta_label: '', cta_url: '', include_social: true,
+      } : (type === 'calendar_slot') ? {
+        id: newId, title: 'Book an Appointment', type: 'calendar_slot',
+        save_to: 'qualification.appointment_slot',
+        message: "Awesome, *{first_name}*! 🎉 Let's book your *1-on-1 Discovery Meet* right here on WhatsApp.\n\nPlease select a convenient *Date* from our available calendar slots:",
+        button_label: 'Select Date', section_title: 'Available Dates',
+        options: [],
+        next_step: '',
       } : {
         id: newId, title: 'Question ' + qNum, type: type,
         save_to: 'qualification.' + newId,

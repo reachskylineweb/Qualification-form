@@ -1,18 +1,43 @@
 /**
- * Reach Skyline — Zero-Maintenance Multi-Tab Google Apps Script (1-Time Setup Forever!)
+ * Reach Skyline — Multi-Tab Sheet Sync + In-Chat Google Calendar Slot Booker
+ * (1-Time Setup Forever!)
  *
- * How it works:
- * 1. Website Funnel leads -> automatically saved in "Website Funnel" tab.
- * 2. WhatsApp "Reach Skyline Qualification Funnel" -> automatically saved in "WA - Reach Skyline Qualification Funnel" tab.
- * 3. ANY new WhatsApp workflow you create tomorrow in wa-inbox.php (e.g. "Job Application Form")
- *    -> automatically creates a brand-new tab + adds readable Question columns WITHOUT touching this script again!
+ * Features:
+ * 1. Website Funnel leads -> saved in "Website Funnel" tab.
+ * 2. Each WhatsApp workflow -> automatically gets its own "WA - <Workflow Name>" tab
+ *    with ONLY clean base columns + that workflow's exact questions (auto-synced when saved!).
+ * 3. Reads your REAL Google Calendar free slots (skipping busy/booked events) and books
+ *    appointments directly onto Google Calendar from inside WhatsApp chat!
  *
- * Setup (Only 1 time, ~60 seconds):
- * 1. Open your Google Sheet -> Extensions -> Apps Script.
- * 2. Replace existing Code.gs content with this entire file and Save.
- * 3. Click Deploy -> Manage deployments -> Edit (pencil icon) -> Version: "New version" -> Deploy.
- *    (Keeping "Manage deployments -> Edit" keeps the SAME GOOGLE_SCRIPT_URL!)
+ * Setup / Update (1 time):
+ * 1. Open Google Sheet -> Extensions -> Apps Script -> paste this entire file -> Save.
+ * 2. Run any function once (or Deploy) to grant Google Calendar permission if prompted.
+ * 3. Deploy -> Manage deployments -> Edit (pencil) -> Version: "New version" -> Deploy.
+ *    (Wait: after deploying, test opening your Exec URL in browser with ?action=GET_CALENDAR_SLOTS
+ *     — it should show JSON with your free dates & slots!)
  */
+
+// ==================== CALENDAR SCHEDULE CONFIG ====================
+// Customize your available consultation days & hours (IST / Calendar timezone):
+var CAL_DAYS_AHEAD = 10;          // Show next 10 calendar days
+var CAL_WORK_DAYS = [1, 2, 3, 4, 5, 6]; // 0=Sun, 1=Mon ... 6=Sat (Mon-Sat open)
+var CAL_SLOT_HOURS = [10, 11, 12, 14, 15, 16, 17, 18]; // Available slot start hours (24h format)
+var CAL_SLOT_DURATION_MINS = 45;  // Duration of each 1-on-1 call in minutes
+var CAL_TIMEZONE = 'Asia/Kolkata';
+
+// ==================== HTTP HANDLERS ====================
+
+function doGet(e) {
+  try {
+    var action = (e && e.parameter && e.parameter.action) ? String(e.parameter.action) : '';
+    if (action === 'GET_CALENDAR_SLOTS') {
+      return jsonOut_(getAvailableCalendarSlots_());
+    }
+    return jsonOut_({ ok: true, service: 'Reach Skyline Sheet & Calendar API Ready' });
+  } catch (err) {
+    return jsonOut_({ ok: false, error: String(err) });
+  }
+}
 
 function doPost(e) {
   var lock = LockService.getScriptLock();
@@ -21,80 +46,294 @@ function doPost(e) {
   try {
     var raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
     var data = JSON.parse(raw);
+    var action = String(data.action || 'UPSERT_LEAD');
 
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
-    var tabName = sanitizeTabName_(data.sheetTab || data.workflowName || 'Website Funnel');
-    var sheet = ss.getSheetByName(tabName);
+    if (action === 'BOOK_CALENDAR_SLOT') {
+      return jsonOut_(bookCalendarSlot_(data));
+    }
 
-    var baseHeaders = [
+    if (action === 'SYNC_WORKFLOW_SCHEMA') {
+      return jsonOut_(syncWorkflowSchema_(data));
+    }
+
+    return jsonOut_(upsertLeadRow_(data));
+  } catch (err) {
+    return jsonOut_({ ok: false, error: String(err) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ==================== GOOGLE CALENDAR SLOTS & BOOKING ====================
+
+function getAvailableCalendarSlots_() {
+  var cal = CalendarApp.getDefaultCalendar();
+  var now = new Date();
+  var minStartMs = now.getTime() + (60 * 60 * 1000); // At least 1 hour notice from now
+  var daysOut = [];
+
+  for (var offset = 0; offset < CAL_DAYS_AHEAD && daysOut.length < 9; offset++) {
+    var dayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+    var dow = dayDate.getDay();
+    if (CAL_WORK_DAYS.indexOf(dow) === -1) continue;
+
+    var dayStart = new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate(), 0, 0, 0);
+    var dayEnd = new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate(), 23, 59, 59);
+    var events = cal.getEvents(dayStart, dayEnd);
+
+    var freeSlots = [];
+    for (var i = 0; i < CAL_SLOT_HOURS.length; i++) {
+      var hr = CAL_SLOT_HOURS[i];
+      var slotStart = new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate(), hr, 0, 0);
+      var slotEnd = new Date(slotStart.getTime() + CAL_SLOT_DURATION_MINS * 60 * 1000);
+
+      if (slotStart.getTime() < minStartMs) continue;
+
+      var isBusy = false;
+      for (var j = 0; j < events.length; j++) {
+        var ev = events[j];
+        // Ignore transparent/free events if needed; all-day or overlapping timed events block slot
+        var evStart = ev.getStartTime().getTime();
+        var evEnd = ev.getEndTime().getTime();
+        if (slotStart.getTime() < evEnd && slotEnd.getTime() > evStart) {
+          isBusy = true;
+          break;
+        }
+      }
+
+      if (!isBusy) {
+        freeSlots.push({
+          id: Utilities.formatDate(slotStart, CAL_TIMEZONE, 'yyyy-MM-dd_HHmm'),
+          label: Utilities.formatDate(slotStart, CAL_TIMEZONE, 'hh:mm a'),
+          isoStart: slotStart.toISOString(),
+          isoEnd: slotEnd.toISOString()
+        });
+      }
+    }
+
+    if (freeSlots.length > 0) {
+      var prefix = offset === 0 ? 'Today • ' : (offset === 1 ? 'Tomorrow • ' : '');
+      var shortDate = Utilities.formatDate(dayDate, CAL_TIMEZONE, 'EEE, dd MMM');
+      daysOut.push({
+        dateKey: Utilities.formatDate(dayDate, CAL_TIMEZONE, 'yyyy-MM-dd'),
+        label: prefix + shortDate,
+        displayDate: Utilities.formatDate(dayDate, CAL_TIMEZONE, 'EEE, dd MMM yyyy'),
+        slots: freeSlots
+      });
+    }
+  }
+
+  return { ok: true, timezone: CAL_TIMEZONE, days: daysOut };
+}
+
+function bookCalendarSlot_(data) {
+  var cal = CalendarApp.getDefaultCalendar();
+  var slotStart = new Date(data.isoStart);
+  var slotEnd = data.isoEnd ? new Date(data.isoEnd) : new Date(slotStart.getTime() + CAL_SLOT_DURATION_MINS * 60 * 1000);
+
+  if (isNaN(slotStart.getTime())) {
+    return { ok: false, error: 'Invalid slot time' };
+  }
+
+  // Re-check for race conditions
+  var conflicts = cal.getEvents(slotStart, slotEnd);
+  if (conflicts && conflicts.length > 0) {
+    return { ok: false, error: 'slot_taken', message: 'This slot was just booked. Please pick another time.' };
+  }
+
+  var custName = String(data.name || 'WhatsApp Lead');
+  var custPhone = String(data.phone || '');
+  var industry = String(data.industry || '');
+  var wfName = String(data.workflowName || 'Reach Skyline Qualification Funnel');
+
+  var title = '1-on-1 Discovery Meet: ' + custName + (industry ? ' (' + industry + ')' : '');
+  var desc = [
+    'Booked directly via Reach Skyline WhatsApp Funnel',
+    'Workflow: ' + wfName,
+    'Customer: ' + custName,
+    'Phone / WhatsApp: +' + custPhone,
+    industry ? ('Industry: ' + industry) : '',
+    data.email ? ('Email: ' + data.email) : ''
+  ].filter(Boolean).join('\n');
+
+  var opts = { description: desc };
+  if (data.email && String(data.email).indexOf('@') !== -1) {
+    opts.guests = String(data.email);
+    opts.sendInvites = true;
+  }
+
+  var ev = cal.createEvent(title, slotStart, slotEnd, opts);
+  return {
+    ok: true,
+    eventId: ev.getId(),
+    slotLabel: Utilities.formatDate(slotStart, CAL_TIMEZONE, 'EEE, dd MMM • hh:mm a') + ' IST'
+  };
+}
+
+// ==================== MULTI-TAB LEAD UPSERT & SCHEMA SYNC ====================
+
+function getBaseHeadersForSource_(isWhatsApp) {
+  if (isWhatsApp) {
+    return [
       'Session ID',
       'Timestamp',
       'Source',
-      'Workflow',
       'Stage',
       'Last Step',
       'Name',
-      'Phone',
-      'Email',
-      'Business Name',
-      'Business Type / Industry',
-      'Role',
-      'Location',
-      'Website'
+      'Phone'
     ];
+  }
+  return [
+    'Session ID',
+    'Timestamp',
+    'Source',
+    'Workflow',
+    'Stage',
+    'Last Step',
+    'Name',
+    'Phone',
+    'Email',
+    'Business Name',
+    'Business Type / Industry',
+    'Role',
+    'Location',
+    'Website'
+  ];
+}
 
-    if (!sheet) {
-      sheet = ss.insertSheet(tabName);
-      sheet.getRange(1, 1, 1, baseHeaders.length).setValues([baseHeaders]);
-      styleHeaderRange_(sheet.getRange(1, 1, 1, baseHeaders.length));
-      sheet.setFrozenRows(1);
+function syncWorkflowSchema_(data) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var tabName = sanitizeTabName_(data.sheetTab || data.workflowName || 'WA - Workflow');
+  var qHeaders = Array.isArray(data.questionHeaders) ? data.questionHeaders.map(function (h) {
+    return String(h || '').trim();
+  }).filter(Boolean) : [];
+
+  var desiredHeaders = getBaseHeadersForSource_(true);
+  qHeaders.forEach(function (qh) {
+    if (desiredHeaders.indexOf(qh) === -1) desiredHeaders.push(qh);
+  });
+
+  var sheet = ss.getSheetByName(tabName);
+  if (!sheet) {
+    sheet = ss.insertSheet(tabName);
+    sheet.getRange(1, 1, 1, desiredHeaders.length).setValues([desiredHeaders]);
+    styleHeaderRange_(sheet.getRange(1, 1, 1, desiredHeaders.length));
+    sheet.setFrozenRows(1);
+    return { ok: true, created: true, tab: tabName };
+  }
+
+  var lastCol = Math.max(sheet.getLastColumn(), 1);
+  var lastRow = sheet.getLastRow();
+  var existingHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+    return String(h || '').trim();
+  });
+
+  // Remove columns not in desiredHeaders ONLY if all customer rows in that column are blank
+  for (var c = existingHeaders.length - 1; c >= 0; c--) {
+    var colName = existingHeaders[c];
+    if (!colName) continue;
+    if (desiredHeaders.indexOf(colName) === -1) {
+      var hasData = false;
+      if (lastRow >= 2) {
+        var colVals = sheet.getRange(2, c + 1, lastRow - 1, 1).getValues();
+        for (var r = 0; r < colVals.length; r++) {
+          if (String(colVals[r][0] || '').trim() !== '') {
+            hasData = true;
+            break;
+          }
+        }
+      }
+      if (!hasData) {
+        sheet.deleteColumn(c + 1);
+        existingHeaders.splice(c, 1);
+      }
     }
+  }
 
-    var lastCol = Math.max(sheet.getLastColumn(), 1);
-    var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
-      return String(h || '').trim();
-    });
-
-    // If an empty sheet was manually created, seed base headers
-    if (headers.length === 1 && headers[0] === '') {
-      sheet.getRange(1, 1, 1, baseHeaders.length).setValues([baseHeaders]);
-      styleHeaderRange_(sheet.getRange(1, 1, 1, baseHeaders.length));
-      sheet.setFrozenRows(1);
-      headers = baseHeaders.slice();
+  // Append any missing desired headers
+  desiredHeaders.forEach(function (dh) {
+    if (existingHeaders.indexOf(dh) === -1) {
+      existingHeaders.push(dh);
+      var cell = sheet.getRange(1, existingHeaders.length);
+      cell.setValue(dh);
+      styleHeaderRange_(cell);
     }
+  });
 
-    var profile = data.profile || {};
-    var qual = data.qualification || {};
-    var answersMap = data.answersMap || {};
+  return { ok: true, synced: true, tab: tabName };
+}
 
-    var bizType = String(profile.businessType || '');
-    if (bizType === 'WhatsApp Funnel Lead') bizType = '';
+function upsertLeadRow_(data) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var tabName = sanitizeTabName_(data.sheetTab || data.workflowName || 'Website Funnel');
+  var isWhatsApp = String(data.source || '').toLowerCase() === 'whatsapp' || tabName.indexOf('WA - ') === 0;
+  var baseHeaders = getBaseHeadersForSource_(isWhatsApp);
 
-    var rowValuesByCol = {
-      'Session ID': String(data.sessionId || ''),
-      'Timestamp': formatIST_(data.timestamp),
-      'Source': String(data.source || (String(data.sessionId || '').indexOf('wa_') === 0 ? 'WhatsApp' : 'Website')),
-      'Workflow': String(data.workflowName || tabName),
-      'Stage': String(data.stage || ''),
-      'Last Step': String(data.lastStep || ''),
-      'Name': String(profile.name || ''),
-      'Phone': String(profile.phone || ''),
-      'Email': String(profile.email || ''),
-      'Business Name': String(profile.businessName || ''),
-      'Business Type / Industry': bizType,
-      'Role': String(profile.designation || ''),
-      'Location': String(profile.location || ''),
-      'Website': String(profile.website || '')
-    };
+  var wfHeaders = Array.isArray(data.workflowHeaders) ? data.workflowHeaders.map(function (h) {
+    return String(h || '').trim();
+  }).filter(Boolean) : [];
 
-    // Add readable custom workflow Q&A columns automatically
-    Object.keys(answersMap).forEach(function (qLabel) {
-      var cleanLabel = String(qLabel || '').trim();
-      if (!cleanLabel) return;
-      rowValuesByCol[cleanLabel] = String(answersMap[qLabel] || '');
+  var sheet = ss.getSheetByName(tabName);
+  if (!sheet) {
+    var initHeaders = baseHeaders.slice();
+    wfHeaders.forEach(function (wh) {
+      if (initHeaders.indexOf(wh) === -1) initHeaders.push(wh);
     });
+    sheet = ss.insertSheet(tabName);
+    sheet.getRange(1, 1, 1, initHeaders.length).setValues([initHeaders]);
+    styleHeaderRange_(sheet.getRange(1, 1, 1, initHeaders.length));
+    sheet.setFrozenRows(1);
+  }
 
-    // Add standard Website Chatbot qualification fields cleanly
+  var lastCol = Math.max(sheet.getLastColumn(), 1);
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+    return String(h || '').trim();
+  });
+
+  if (headers.length === 1 && headers[0] === '') {
+    sheet.getRange(1, 1, 1, baseHeaders.length).setValues([baseHeaders]);
+    styleHeaderRange_(sheet.getRange(1, 1, 1, baseHeaders.length));
+    sheet.setFrozenRows(1);
+    headers = baseHeaders.slice();
+  }
+
+  var profile = data.profile || {};
+  var qual = data.qualification || {};
+  var answersMap = data.answersMap || {};
+
+  var bizType = String(profile.businessType || '');
+  if (bizType === 'WhatsApp Funnel Lead') bizType = '';
+
+  var rowValuesByCol = {
+    'Session ID': String(data.sessionId || ''),
+    'Timestamp': formatIST_(data.timestamp),
+    'Source': String(data.source || (isWhatsApp ? 'WhatsApp' : 'Website')),
+    'Workflow': String(data.workflowName || tabName),
+    'Stage': String(data.stage || ''),
+    'Last Step': String(data.lastStep || ''),
+    'Name': String(profile.name || ''),
+    'Phone': String(profile.phone || '')
+  };
+
+  if (!isWhatsApp) {
+    rowValuesByCol['Email'] = String(profile.email || '');
+    rowValuesByCol['Business Name'] = String(profile.businessName || '');
+    rowValuesByCol['Business Type / Industry'] = bizType;
+    rowValuesByCol['Role'] = String(profile.designation || '');
+    rowValuesByCol['Location'] = String(profile.location || '');
+    rowValuesByCol['Website'] = String(profile.website || '');
+  }
+
+  // Exact workflow question columns
+  Object.keys(answersMap).forEach(function (qLabel) {
+    var cleanLabel = String(qLabel || '').trim();
+    if (!cleanLabel) return;
+    rowValuesByCol[cleanLabel] = String(answersMap[qLabel] || '');
+  });
+
+  // Website Chatbot fallback columns
+  if (!isWhatsApp) {
     var webQualLabels = {
       revenue_today: 'Monthly Revenue',
       team_size: 'Team Size',
@@ -115,79 +354,78 @@ function doPost(e) {
       var val = qual[k];
       if (Array.isArray(val)) val = val.join(', ');
       if (val === null || val === undefined || String(val).trim() === '') return;
-
-      // Avoid duplicating if answersMap already included a WhatsApp workflow question
-      if (Object.keys(answersMap).length > 0 && !webQualLabels[k]) return;
-
       var colTitle = webQualLabels[k] || prettifyKey_(k);
       if (!rowValuesByCol[colTitle]) {
         rowValuesByCol[colTitle] = String(val);
       }
     });
-
-    // Ensure every needed column exists in Row 1 (append new columns automatically!)
-    Object.keys(rowValuesByCol).forEach(function (colName) {
-      if (headers.indexOf(colName) === -1 && rowValuesByCol[colName] !== '') {
-        headers.push(colName);
-        var newColCell = sheet.getRange(1, headers.length);
-        newColCell.setValue(colName);
-        styleHeaderRange_(newColCell);
-      }
-    });
-
-    // Build header index map
-    var headerIndex = {};
-    headers.forEach(function (h, i) {
-      if (h) headerIndex[h] = i;
-    });
-
-    var sid = rowValuesByCol['Session ID'];
-    var sidColIdx = headerIndex['Session ID'] !== undefined ? headerIndex['Session ID'] : 0;
-    var lastRow = sheet.getLastRow();
-    var targetRow = -1;
-
-    if (sid && lastRow >= 2) {
-      var sidValues = sheet.getRange(2, sidColIdx + 1, lastRow - 1, 1).getValues();
-      for (var r = 0; r < sidValues.length; r++) {
-        if (String(sidValues[r][0] || '') === sid) {
-          targetRow = r + 2;
-          break;
-        }
-      }
-    }
-
-    var rowArr;
-    if (targetRow !== -1) {
-      rowArr = sheet.getRange(targetRow, 1, 1, headers.length).getValues()[0];
-    } else {
-      rowArr = new Array(headers.length).fill('');
-    }
-
-    headers.forEach(function (colName, idx) {
-      if (rowValuesByCol.hasOwnProperty(colName)) {
-        var newVal = rowValuesByCol[colName];
-        if (newVal !== '' || rowArr[idx] === '') {
-          rowArr[idx] = newVal;
-        }
-      }
-    });
-
-    if (targetRow !== -1) {
-      sheet.getRange(targetRow, 1, 1, headers.length).setValues([rowArr]);
-    } else {
-      sheet.appendRow(rowArr);
-    }
-
-    return ContentService
-      .createTextOutput(JSON.stringify({ ok: true, tab: tabName }))
-      .setMimeType(ContentService.MimeType.JSON);
-  } catch (err) {
-    return ContentService
-      .createTextOutput(JSON.stringify({ ok: false, error: String(err) }))
-      .setMimeType(ContentService.MimeType.JSON);
-  } finally {
-    lock.releaseLock();
   }
+
+  // Ensure all workflow headers + answered columns exist in Row 1
+  wfHeaders.forEach(function (wh) {
+    if (headers.indexOf(wh) === -1) {
+      headers.push(wh);
+      var wfCell = sheet.getRange(1, headers.length);
+      wfCell.setValue(wh);
+      styleHeaderRange_(wfCell);
+    }
+  });
+
+  Object.keys(rowValuesByCol).forEach(function (colName) {
+    if (headers.indexOf(colName) === -1 && rowValuesByCol[colName] !== '') {
+      headers.push(colName);
+      var newColCell = sheet.getRange(1, headers.length);
+      newColCell.setValue(colName);
+      styleHeaderRange_(newColCell);
+    }
+  });
+
+  var headerIndex = {};
+  headers.forEach(function (h, i) {
+    if (h) headerIndex[h] = i;
+  });
+
+  var sid = rowValuesByCol['Session ID'];
+  var sidColIdx = headerIndex['Session ID'] !== undefined ? headerIndex['Session ID'] : 0;
+  var lastRow = sheet.getLastRow();
+  var targetRow = -1;
+
+  if (sid && lastRow >= 2) {
+    var sidValues = sheet.getRange(2, sidColIdx + 1, lastRow - 1, 1).getValues();
+    for (var r = 0; r < sidValues.length; r++) {
+      if (String(sidValues[r][0] || '') === sid) {
+        targetRow = r + 2;
+        break;
+      }
+    }
+  }
+
+  var rowArr = (targetRow !== -1)
+    ? sheet.getRange(targetRow, 1, 1, headers.length).getValues()[0]
+    : new Array(headers.length).fill('');
+
+  headers.forEach(function (colName, idx) {
+    if (rowValuesByCol.hasOwnProperty(colName)) {
+      var newVal = rowValuesByCol[colName];
+      if (newVal !== '' || rowArr[idx] === '') {
+        rowArr[idx] = newVal;
+      }
+    }
+  });
+
+  if (targetRow !== -1) {
+    sheet.getRange(targetRow, 1, 1, headers.length).setValues([rowArr]);
+  } else {
+    sheet.appendRow(rowArr);
+  }
+
+  return { ok: true, tab: tabName };
+}
+
+function jsonOut_(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
 }
 
 function sanitizeTabName_(name) {
@@ -208,7 +446,7 @@ function prettifyKey_(key) {
 function formatIST_(iso) {
   try {
     var d = iso ? new Date(iso) : new Date();
-    return Utilities.formatDate(d, 'Asia/Kolkata', 'dd-MMM-yyyy hh:mm:ss a');
+    return Utilities.formatDate(d, CAL_TIMEZONE, 'dd-MMM-yyyy hh:mm:ss a');
   } catch (e) {
     return String(iso || '');
   }
