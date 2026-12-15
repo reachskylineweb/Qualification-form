@@ -1031,17 +1031,18 @@ function fetchCalendarDays() {
     $hours = [10, 11, 12, 14, 15, 16, 17, 18];
     $daysOut = [];
 
-    for ($offset = 0; $offset < 10 && count($daysOut) < 8; $offset++) {
+    for ($offset = 0; $offset < 14 && count($daysOut) < 8; $offset++) {
         $d = clone $now;
         $d->modify("+{$offset} day");
-        if ((int)$d->format('w') === 0) continue; // Skip Sunday
+        $dow = (int)$d->format('w');
+        if ($dow === 0 || $dow === 6) continue; // Skip Saturday & Sunday
         $dateKey = $d->format('Y-m-d');
         $freeSlots = [];
         foreach ($hours as $hr) {
             $slotStart = new DateTime($dateKey . sprintf(' %02d:00:00', $hr), $tz);
             if ($slotStart->getTimestamp() < $minTs) continue;
             $slotEnd = clone $slotStart;
-            $slotEnd->modify('+45 minutes');
+            $slotEnd->modify('+30 minutes');
             $sid = $slotStart->format('Y-m-d_Hi');
             if (in_array($sid, $bookedLocal, true)) continue;
             $freeSlots[] = [
@@ -1092,7 +1093,7 @@ function sendCalendarTimePicker($phoneNumberId, $to, $day, $prefixMsg = '') {
             $rows[] = [
                 'id' => 'calslot_' . ($sl['id'] ?? ''),
                 'title' => safeSubStr(($sl['label'] ?? '') . ' IST', 0, 24),
-                'description' => '45-min 1-on-1 Discovery Meet',
+                'description' => '30-min 1-on-1 Discovery Meet',
             ];
         }
         $rows[] = [

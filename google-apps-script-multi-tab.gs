@@ -19,10 +19,10 @@
 
 // ==================== CALENDAR SCHEDULE CONFIG ====================
 // Customize your available consultation days & hours (IST / Calendar timezone):
-var CAL_DAYS_AHEAD = 10;          // Show next 10 calendar days
-var CAL_WORK_DAYS = [1, 2, 3, 4, 5, 6]; // 0=Sun, 1=Mon ... 6=Sat (Mon-Sat open)
+var CAL_DAYS_AHEAD = 14;          // Show next 14 calendar days
+var CAL_WORK_DAYS = [1, 2, 3, 4, 5]; // 1=Mon .. 5=Fri (Sat & Sun closed, matching your calendar)
 var CAL_SLOT_HOURS = [10, 11, 12, 14, 15, 16, 17, 18]; // Available slot start hours (24h format)
-var CAL_SLOT_DURATION_MINS = 45;  // Duration of each 1-on-1 call in minutes
+var CAL_SLOT_DURATION_MINS = 30;  // 30-min appointments (matching your Google Calendar)
 var CAL_TIMEZONE = 'Asia/Kolkata';
 
 // ==================== HTTP HANDLERS ====================
