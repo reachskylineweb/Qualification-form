@@ -9,6 +9,26 @@ require_once __DIR__ . '/wa-config.php';
 require_once __DIR__ . '/wa-workflows.php';
 require_once __DIR__ . '/wa-usage.php';
 
+// Public brand logo asset endpoint (safe image-only stream for login & dashboard)
+if (isset($_GET['asset']) && $_GET['asset'] === 'logo') {
+    $brand = getBrandSettings();
+    $customFile = !empty($brand['logo_file']) ? (SESSIONS_DIR . '/' . basename($brand['logo_file'])) : '';
+    $targetFile = ($customFile && file_exists($customFile)) ? $customFile : (__DIR__ . '/logo.png');
+    if (file_exists($targetFile)) {
+        $ext = strtolower(pathinfo($targetFile, PATHINFO_EXTENSION));
+        $mimeMap = ['png' => 'image/png', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'webp' => 'image/webp', 'svg' => 'image/svg+xml'];
+        header('Content-Type: ' . ($mimeMap[$ext] ?? 'image/png'));
+        header('Cache-Control: no-store, max-age=0');
+        readfile($targetFile);
+    } else {
+        http_response_code(404);
+    }
+    exit;
+}
+
+$brandCfg = getBrandSettings();
+$brandLogoUrl = getBrandLogoUrlPath();
+
 // ==================== AUTHENTICATION ====================
 $loginError = '';
 if (isset($_GET['logout'])) {
@@ -19,7 +39,7 @@ if (isset($_GET['logout'])) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['inbox_password'])) {
-    if (hash_equals(WA_INBOX_PASSWORD, (string)$_POST['inbox_password'])) {
+    if (verifyAdminPassword((string)$_POST['inbox_password'])) {
         $_SESSION['rs_wa_inbox_auth'] = true;
         header('Location: wa-inbox.php');
         exit;
@@ -538,9 +558,86 @@ if (isset($_GET['api'])) {
     if ($apiAction === 'test_alert' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $saved = saveAlertSettings($input);
-        $usage = getMonthlyUsage();
-        $resMsg = dispatchUsageLimitAlert(800, array_merge($usage, ['service_used' => $usage['service_used']]), WA_PHONE_NUMBER_ID);
+        $resMsg = sendTestAlertsNow(WA_PHONE_NUMBER_ID);
         echo json_encode(['ok' => true, 'result' => $resMsg, 'settings' => $saved]);
+        exit;
+    }
+
+    // --- 12. ADMIN BRANDING, LOGO & PASSWORD MANAGEMENT ---
+    if ($apiAction === 'admin_settings') {
+        $b = getBrandSettings();
+        unset($b['password_hash']);
+        echo json_encode([
+            'ok' => true,
+            'brand' => $b,
+            'logo_url' => getBrandLogoUrlPath(),
+            'alerts' => getAlertSettings(),
+        ]);
+        exit;
+    }
+
+    if ($apiAction === 'save_branding' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $patch = [
+            'app_name' => trim((string)($_POST['app_name'] ?? 'ReachSkyline Booking')),
+            'sender_name' => trim((string)($_POST['sender_name'] ?? 'ReachSkyline Booking')),
+            'sender_email' => trim((string)($_POST['sender_email'] ?? 'booking@reachskyline.com')),
+        ];
+
+        if (!empty($_POST['reset_logo'])) {
+            $curBrand = getBrandSettings();
+            if (!empty($curBrand['logo_file']) && file_exists(SESSIONS_DIR . '/' . $curBrand['logo_file'])) {
+                @unlink(SESSIONS_DIR . '/' . $curBrand['logo_file']);
+            }
+            $patch['logo_file'] = '';
+        } elseif (!empty($_FILES['logo']) && ($_FILES['logo']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+            $tmp = $_FILES['logo']['tmp_name'];
+            $size = (int)($_FILES['logo']['size'] ?? 0);
+            $ext = strtolower(pathinfo((string)($_FILES['logo']['name'] ?? ''), PATHINFO_EXTENSION));
+            if ($size > 2 * 1024 * 1024) {
+                echo json_encode(['ok' => false, 'error' => 'Logo file must be under 2 MB']);
+                exit;
+            }
+            if (!in_array($ext, ['png', 'jpg', 'jpeg', 'webp', 'svg'], true)) {
+                echo json_encode(['ok' => false, 'error' => 'Only PNG, JPG, WEBP, or SVG logos allowed']);
+                exit;
+            }
+            $curBrand = getBrandSettings();
+            if (!empty($curBrand['logo_file']) && file_exists(SESSIONS_DIR . '/' . $curBrand['logo_file'])) {
+                @unlink(SESSIONS_DIR . '/' . $curBrand['logo_file']);
+            }
+            $destName = 'brand_logo_' . time() . '.' . $ext;
+            if (@move_uploaded_file($tmp, SESSIONS_DIR . '/' . $destName)) {
+                $patch['logo_file'] = $destName;
+            }
+        }
+
+        $saved = saveBrandSettings($patch);
+        unset($saved['password_hash']);
+        echo json_encode(['ok' => true, 'brand' => $saved, 'logo_url' => getBrandLogoUrlPath()]);
+        exit;
+    }
+
+    if ($apiAction === 'change_password' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $curPwd = (string)($input['current_password'] ?? '');
+        $newPwd = (string)($input['new_password'] ?? '');
+        $confPwd = (string)($input['confirm_password'] ?? '');
+
+        if (!verifyAdminPassword($curPwd)) {
+            echo json_encode(['ok' => false, 'error' => 'Current password is incorrect']);
+            exit;
+        }
+        if (strlen($newPwd) < 6) {
+            echo json_encode(['ok' => false, 'error' => 'New password must be at least 6 characters']);
+            exit;
+        }
+        if ($newPwd !== $confPwd) {
+            echo json_encode(['ok' => false, 'error' => 'New password and confirm password do not match']);
+            exit;
+        }
+
+        saveBrandSettings(['password_hash' => password_hash($newPwd, PASSWORD_DEFAULT)]);
+        echo json_encode(['ok' => true, 'message' => 'Login password updated successfully!']);
         exit;
     }
 
@@ -597,8 +694,8 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="icon" type="image/png" href="./logo.png" />
-  <title>Reach Skyline | WhatsApp Automation Studio</title>
+  <link rel="icon" type="image/png" href="<?= htmlspecialchars($brandLogoUrl) ?>" />
+  <title><?= htmlspecialchars($brandCfg['app_name']) ?></title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -986,9 +1083,9 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 <?php if (!$isAuthenticated): ?>
   <div class="login-wrap">
     <form method="POST" class="login-card">
-      <div class="login-logo-box"><img src="./logo.png" alt="Reach Skyline" /></div>
-      <h1>Reach Skyline</h1>
-      <p>Sign in to open your WhatsApp Dashboard, Live Inbox &amp; Chatbot Flow Builder.</p>
+      <div class="login-logo-box"><img src="<?= htmlspecialchars($brandLogoUrl) ?>" alt="<?= htmlspecialchars($brandCfg['app_name']) ?>" /></div>
+      <h1><?= htmlspecialchars($brandCfg['app_name']) ?></h1>
+      <p>Sign in to manage bookings, live WhatsApp chats &amp; automation flows.</p>
       <?php if ($loginError): ?>
         <div class="err"><?= htmlspecialchars($loginError) ?></div>
       <?php endif; ?>
@@ -1003,9 +1100,9 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     <aside class="app-sidebar" id="appSidebar">
       <div class="sb-brand">
         <div class="sb-brand-left">
-          <div class="sb-logo-pill"><img src="./logo.png" alt="Reach Skyline" /></div>
+          <div class="sb-logo-pill"><img id="sidebarBrandLogo" src="<?= htmlspecialchars($brandLogoUrl) ?>" alt="<?= htmlspecialchars($brandCfg['app_name']) ?>" /></div>
           <div class="sb-hide">
-            <div class="sb-title">Reach Skyline</div>
+            <div class="sb-title" id="sidebarBrandName"><?= htmlspecialchars($brandCfg['app_name']) ?></div>
             <div class="sb-live"><span class="sb-dot"></span> +91 79044 49342</div>
           </div>
         </div>
@@ -1062,6 +1159,15 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
             <span class="sb-hide">Entry &amp; Setup</span>
           </span>
         </button>
+
+        <div class="sb-group-label sb-hide">Administration</div>
+
+        <button type="button" class="sb-item" data-tab="admin" onclick="switchTab('admin')">
+          <span class="sb-item-left">
+            <span class="sb-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+            <span class="sb-hide">Admin Settings</span>
+          </span>
+        </button>
       </nav>
 
       <div class="sb-footer">
@@ -1109,7 +1215,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                   <span class="badge badge-done" id="dashAdFreeBadge">Ad 72h Free: 0</span>
                   <span class="badge badge-wf" id="dashTplBadge">Templates: 0</span>
-                  <button type="button" class="btn-outline" style="padding:3px 9px;font-size:11px;" onclick="switchTab('entry')">Alert Settings</button>
+                  <button type="button" class="btn-outline" style="padding:3px 9px;font-size:11px;" onclick="switchTab('admin')">Alert Settings</button>
                 </div>
               </div>
               <div style="display:flex;justify-content:space-between;align-items:baseline;font-size:12.5px;margin-bottom:6px;">
@@ -1512,11 +1618,65 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 <button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="copyText('Hi {{1}}, gentle reminder for your 1-on-1 Reach Skyline Discovery Meet on {{2}} at {{3}}. See you in the meet!')">Copy</button>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
 
+      <!-- TAB 6: ADMIN SETTINGS (BRANDING, LOGO, PASSWORD, EMAIL ALERTS) -->
+      <div class="view-panel" id="panel-admin">
+        <div class="studio-scroll">
+          <div class="studio-container" style="max-width:920px;">
+            <div class="page-header">
+              <div>
+                <h1 class="page-title">Admin Settings</h1>
+                <p class="page-sub">Customize software branding, logo, login password &amp; email alert preferences.</p>
+              </div>
+            </div>
+
+            <!-- Card 1: Software Name, Logo & Email Sender -->
+            <div class="card-box">
+              <h2 style="font-size:16px;font-weight:700;margin-bottom:6px;">Branding, Logo &amp; Email Identity</h2>
+              <p style="font-size:12.5px;color:var(--muted);margin-bottom:14px;">
+                Configure your booking software name, custom brand logo, and professional email sender name (so emails arrive from <strong>ReachSkyline Booking</strong>).
+              </p>
+
+              <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--bg);margin-bottom:14px;">
+                <div style="width:58px;height:58px;border-radius:12px;border:1px solid var(--border);background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;">
+                  <img id="adminLogoPreview" src="<?= htmlspecialchars($brandLogoUrl) ?>" alt="Logo Preview" style="max-width:48px;max-height:48px;object-fit:contain;" />
+                </div>
+                <div style="flex:1;min-width:220px;">
+                  <label class="field-label">Upload Brand Logo (PNG / JPG / SVG, max 2MB)</label>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                    <input type="file" id="brandLogoInput" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="font-size:12.5px;" />
+                    <button type="button" class="btn-outline" style="padding:5px 10px;font-size:11.5px;" onclick="resetLogoUI()">Reset Default</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-grid-2" style="margin-bottom:14px;">
+                <div>
+                  <label class="field-label">Software Name</label>
+                  <input type="text" id="brandAppName" class="field-input" value="<?= htmlspecialchars($brandCfg['app_name']) ?>" placeholder="ReachSkyline Booking" />
+                </div>
+                <div>
+                  <label class="field-label">Email Display Name (From Name)</label>
+                  <input type="text" id="brandSenderName" class="field-input" value="<?= htmlspecialchars($brandCfg['sender_name']) ?>" placeholder="ReachSkyline Booking" />
+                </div>
+                <div style="grid-column:1 / -1;">
+                  <label class="field-label">Sender Email Address (Use your domain email, e.g. booking@reachskyline.com)</label>
+                  <input type="email" id="brandSenderEmail" class="field-input" value="<?= htmlspecialchars($brandCfg['sender_email']) ?>" placeholder="booking@reachskyline.com" />
+                </div>
+              </div>
+
+              <button type="button" class="btn-primary" onclick="saveBrandingUI()">Save Branding &amp; Logo</button>
+              <p id="brandStatusMsg" style="font-size:12px;color:var(--primary);font-weight:500;margin-top:10px;"></p>
+            </div>
+
+            <!-- Card 2: Email Alerts -->
             <div class="card-box">
               <h2 style="font-size:16px;font-weight:700;margin-bottom:6px;">Email Alerts: New Appointments &amp; 1,000 Free Limit</h2>
               <p style="font-size:12.5px;color:var(--muted);margin-bottom:14px;">
-                Receive instant free email alerts whenever a customer books a 1-on-1 slot AND when free monthly service replies reach <strong>80% (800)</strong>, <strong>95% (950)</strong>, and <strong>100% (1,000)</strong>.
+                Receive instant ₹0 free emails whenever a customer books a 1-on-1 slot AND when monthly free service replies reach <strong>80% (800)</strong>, <strong>95% (950)</strong>, and <strong>100% (1,000)</strong>.
               </p>
               <div class="form-grid-2" style="margin-bottom:12px;">
                 <div>
@@ -1541,6 +1701,30 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 <button type="button" class="btn-outline" onclick="sendTestAlertUI()">Send Test Alert</button>
               </div>
               <p id="alertStatusMsg" style="font-size:12px;color:var(--primary);font-weight:500;margin-top:10px;"></p>
+            </div>
+
+            <!-- Card 3: Security & Password -->
+            <div class="card-box">
+              <h2 style="font-size:16px;font-weight:700;margin-bottom:6px;">Security &amp; Admin Password</h2>
+              <p style="font-size:12.5px;color:var(--muted);margin-bottom:14px;">
+                Change the login password for <?= htmlspecialchars($brandCfg['app_name']) ?> anytime.
+              </p>
+              <div class="form-grid-2" style="margin-bottom:12px;">
+                <div style="grid-column:1 / -1;">
+                  <label class="field-label">Current Password</label>
+                  <input type="password" id="pwdCurrentInput" class="field-input" placeholder="Enter current password" />
+                </div>
+                <div>
+                  <label class="field-label">New Password (min 6 chars)</label>
+                  <input type="password" id="pwdNewInput" class="field-input" placeholder="Enter new password" />
+                </div>
+                <div>
+                  <label class="field-label">Confirm New Password</label>
+                  <input type="password" id="pwdConfirmInput" class="field-input" placeholder="Re-enter new password" />
+                </div>
+              </div>
+              <button type="button" class="btn-primary" onclick="changePasswordUI()">Update Login Password</button>
+              <p id="pwdStatusMsg" style="font-size:12px;color:var(--primary);font-weight:500;margin-top:10px;"></p>
             </div>
           </div>
         </div>
@@ -1615,6 +1799,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       workflows: 'Chatbot Flows',
       editor: 'Flow Builder',
       entry: 'Entry & Setup',
+      admin: 'Admin Settings',
     };
 
     function toggleSidebarCollapse() {
@@ -1636,7 +1821,8 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       if (mobTitle) mobTitle.textContent = TAB_TITLES[tabName] || 'Reach Skyline';
       closeMobileSidebar();
       if (tabName === 'workflows') fetchWorkflows();
-      if (tabName === 'entry') { loadIceBreakers(); loadAlertSettings(); }
+      if (tabName === 'entry') loadIceBreakers();
+      if (tabName === 'admin') { loadAdminSettings(); loadAlertSettings(); }
       if (tabName === 'dashboard') renderDashboard();
       if (tabName === 'contacts') renderContactsTable();
     }
@@ -2768,6 +2954,90 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       const json = await res.json();
       statusEl.textContent = json.ok ? ('Test result: ' + (json.result || 'Done')) : 'Test alert failed.';
       showToast('Test alert triggered!');
+    };
+
+    window.loadAdminSettings = async () => {
+      try {
+        const res = await fetch('wa-inbox.php?api=admin_settings', { cache: 'no-store' });
+        const json = await res.json();
+        if (json.ok && json.brand) {
+          document.getElementById('brandAppName').value = json.brand.app_name || 'ReachSkyline Booking';
+          document.getElementById('brandSenderName').value = json.brand.sender_name || 'ReachSkyline Booking';
+          document.getElementById('brandSenderEmail').value = json.brand.sender_email || 'booking@reachskyline.com';
+          if (json.logo_url) {
+            document.getElementById('adminLogoPreview').src = json.logo_url;
+          }
+        }
+      } catch {}
+    };
+
+    window.saveBrandingUI = async () => {
+      const statusEl = document.getElementById('brandStatusMsg');
+      statusEl.textContent = 'Saving branding...';
+      const fd = new FormData();
+      fd.append('app_name', document.getElementById('brandAppName').value.trim());
+      fd.append('sender_name', document.getElementById('brandSenderName').value.trim());
+      fd.append('sender_email', document.getElementById('brandSenderEmail').value.trim());
+      const fileInp = document.getElementById('brandLogoInput');
+      if (fileInp && fileInp.files && fileInp.files[0]) {
+        fd.append('logo', fileInp.files[0]);
+      }
+      const res = await fetch('wa-inbox.php?api=save_branding', { method: 'POST', body: fd });
+      const json = await res.json();
+      if (json.ok) {
+        if (fileInp) fileInp.value = '';
+        document.getElementById('sidebarBrandName').textContent = json.brand.app_name;
+        document.title = json.brand.app_name;
+        if (json.logo_url) {
+          document.getElementById('sidebarBrandLogo').src = json.logo_url;
+          document.getElementById('adminLogoPreview').src = json.logo_url;
+        }
+        statusEl.textContent = 'Branding & logo updated across dashboard & emails!';
+        showToast('Branding updated!');
+      } else {
+        statusEl.textContent = json.error || 'Could not update branding.';
+      }
+    };
+
+    window.resetLogoUI = async () => {
+      const fd = new FormData();
+      fd.append('app_name', document.getElementById('brandAppName').value.trim());
+      fd.append('sender_name', document.getElementById('brandSenderName').value.trim());
+      fd.append('sender_email', document.getElementById('brandSenderEmail').value.trim());
+      fd.append('reset_logo', '1');
+      const res = await fetch('wa-inbox.php?api=save_branding', { method: 'POST', body: fd });
+      const json = await res.json();
+      if (json.ok && json.logo_url) {
+        document.getElementById('sidebarBrandLogo').src = json.logo_url;
+        document.getElementById('adminLogoPreview').src = json.logo_url;
+        showToast('Logo reset to default!');
+      }
+    };
+
+    window.changePasswordUI = async () => {
+      const statusEl = document.getElementById('pwdStatusMsg');
+      statusEl.style.color = 'var(--primary)';
+      statusEl.textContent = 'Updating password...';
+      const payload = {
+        current_password: document.getElementById('pwdCurrentInput').value,
+        new_password: document.getElementById('pwdNewInput').value,
+        confirm_password: document.getElementById('pwdConfirmInput').value,
+      };
+      const res = await fetch('wa-inbox.php?api=change_password', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        document.getElementById('pwdCurrentInput').value = '';
+        document.getElementById('pwdNewInput').value = '';
+        document.getElementById('pwdConfirmInput').value = '';
+        statusEl.textContent = json.message || 'Password updated!';
+        showToast('Password updated!');
+      } else {
+        statusEl.style.color = '#dc2626';
+        statusEl.textContent = json.error || 'Failed to update password.';
+      }
     };
 
     // Initial Load + Live Polling

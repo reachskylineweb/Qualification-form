@@ -11,7 +11,64 @@
 require_once __DIR__ . '/wa-config.php';
 
 define('WA_ALERT_SETTINGS_FILE', SESSIONS_DIR . '/alert_settings.json');
+define('WA_BRAND_SETTINGS_FILE', SESSIONS_DIR . '/brand_settings.json');
 define('WA_MONTHLY_FREE_LIMIT', 1000);
+
+function getBrandSettings() {
+    $defaults = [
+        'app_name' => 'ReachSkyline Booking',
+        'sender_name' => 'ReachSkyline Booking',
+        'sender_email' => 'booking@reachskyline.com',
+        'logo_file' => '',
+        'password_hash' => '',
+    ];
+    if (!file_exists(WA_BRAND_SETTINGS_FILE)) {
+        return $defaults;
+    }
+    $data = json_decode(@file_get_contents(WA_BRAND_SETTINGS_FILE), true);
+    if (!is_array($data)) return $defaults;
+    return [
+        'app_name' => trim((string)($data['app_name'] ?? '')) ?: 'ReachSkyline Booking',
+        'sender_name' => trim((string)($data['sender_name'] ?? '')) ?: 'ReachSkyline Booking',
+        'sender_email' => trim((string)($data['sender_email'] ?? '')) ?: 'booking@reachskyline.com',
+        'logo_file' => basename((string)($data['logo_file'] ?? '')),
+        'password_hash' => (string)($data['password_hash'] ?? ''),
+    ];
+}
+
+function saveBrandSettings($patch) {
+    $current = getBrandSettings();
+    foreach (['app_name', 'sender_name', 'sender_email', 'logo_file', 'password_hash'] as $k) {
+        if (array_key_exists($k, $patch)) {
+            $current[$k] = $k === 'logo_file' ? basename((string)$patch[$k]) : trim((string)$patch[$k]);
+        }
+    }
+    if ($current['app_name'] === '') $current['app_name'] = 'ReachSkyline Booking';
+    if ($current['sender_name'] === '') $current['sender_name'] = $current['app_name'];
+    if ($current['sender_email'] === '' || !filter_var($current['sender_email'], FILTER_VALIDATE_EMAIL)) {
+        $current['sender_email'] = 'booking@reachskyline.com';
+    }
+    $current['updated_at'] = time();
+    @file_put_contents(WA_BRAND_SETTINGS_FILE, json_encode($current, JSON_PRETTY_PRINT), LOCK_EX);
+    return $current;
+}
+
+function verifyAdminPassword($inputPassword) {
+    $brand = getBrandSettings();
+    $pwd = (string)$inputPassword;
+    if (!empty($brand['password_hash'])) {
+        return password_verify($pwd, $brand['password_hash']);
+    }
+    return hash_equals(WA_INBOX_PASSWORD, $pwd);
+}
+
+function getBrandLogoUrlPath() {
+    $brand = getBrandSettings();
+    if (!empty($brand['logo_file']) && file_exists(SESSIONS_DIR . '/' . $brand['logo_file'])) {
+        return 'wa-inbox.php?asset=logo&v=' . (@filemtime(SESSIONS_DIR . '/' . $brand['logo_file']) ?: time());
+    }
+    return './logo.png';
+}
 
 function getAlertSettings() {
     $defaults = [
@@ -155,12 +212,86 @@ function dispatchUsageLimitAlert($milestone, $usage, $phoneNumberId = WA_PHONE_N
     }
 
     if (!empty($settings['admin_email']) && filter_var($settings['admin_email'], FILTER_VALIDATE_EMAIL)) {
-        $headers = "From: noreply@reachskyline.com\r\nContent-Type: text/plain; charset=UTF-8\r\n";
-        $mailOk = @mail($settings['admin_email'], $subj, strip_tags(str_replace('*', '', $msg)), $headers);
+        $brand = getBrandSettings();
+        $appName = htmlspecialchars($brand['app_name'], ENT_QUOTES, 'UTF-8');
+        $usedFmt = number_format($used);
+        $leftFmt = number_format(max(0, 1000 - $used));
+        $accent = $milestone >= 1000 ? '#dc2626' : '#d97706';
+        $badgeTxt = $milestone >= 1000 ? 'LIMIT REACHED (100%)' : ('USAGE WARNING (' . round(($milestone / 1000) * 100) . '%)');
+        $html = "
+          <div style=\"font-family:Arial,sans-serif;max-width:560px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;\">
+            <div style=\"background:#064e3b;color:#ffffff;padding:18px 22px;\">
+              <div style=\"font-size:12px;opacity:0.85;letter-spacing:0.5px;text-transform:uppercase;\">{$appName}</div>
+              <div style=\"font-size:18px;font-weight:700;margin-top:4px;\">{$badgeTxt}</div>
+            </div>
+            <div style=\"padding:20px 22px;color:#0f172a;font-size:14px;line-height:1.6;\">
+              <p style=\"margin:0 0 12px;\">Monthly free Meta Service Messages usage for <strong>{$monthLabel}</strong>:</p>
+              <div style=\"background:#f8fafc;border:1px solid #e2e8f0;border-left:4px solid {$accent};padding:12px 14px;border-radius:8px;margin-bottom:14px;\">
+                <div style=\"font-size:20px;font-weight:700;color:{$accent};\">{$usedFmt} / 1,000 Used</div>
+                <div style=\"font-size:12.5px;color:#475569;margin-top:2px;\">{$leftFmt} free replies remaining • Click-to-WhatsApp Ad (72h) chats remain ₹0 FREE.</div>
+              </div>
+              <a href=\"https://reachskyline.com/chat-session/wa-inbox.php\" style=\"display:inline-block;background:#059669;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600;font-size:13px;\">Open {$appName} Dashboard</a>
+            </div>
+          </div>";
+        $mailOk = sendBrandedHtmlEmail($settings['admin_email'], $subj, $html);
         $results[] = $mailOk ? 'Email sent' : 'Email failed';
     }
 
     return !empty($results) ? implode(' | ', $results) : 'Dashboard banner active (no admin phone/email set)';
+}
+
+function sendBrandedHtmlEmail($toEmail, $subject, $htmlBody) {
+    $brand = getBrandSettings();
+    $fromName = str_replace(["\r", "\n"], '', $brand['sender_name'] ?: 'ReachSkyline Booking');
+    $fromEmail = str_replace(["\r", "\n"], '', $brand['sender_email'] ?: 'booking@reachskyline.com');
+    $encodedFromName = '=?UTF-8?B?' . base64_encode($fromName) . '?=';
+    $headers = "MIME-Version: 1.0\r\n"
+        . "Content-Type: text/html; charset=UTF-8\r\n"
+        . "From: {$encodedFromName} <{$fromEmail}>\r\n"
+        . "Reply-To: {$encodedFromName} <{$fromEmail}>\r\n"
+        . "X-Mailer: ReachSkyline-Booking\r\n";
+    return @mail($toEmail, $subject, $htmlBody, $headers, "-f{$fromEmail}");
+}
+
+function sendTestAlertsNow($phoneNumberId = WA_PHONE_NUMBER_ID) {
+    $settings = getAlertSettings();
+    $brand = getBrandSettings();
+    $usage = getMonthlyUsage();
+    $used = (int)($usage['service_used'] ?? 0);
+    $left = max(0, 1000 - $used);
+    $monthLabel = date('F Y');
+    $results = [];
+
+    if (!empty($settings['admin_phone'])) {
+        $waTxt = "✅ *{$brand['app_name']} Test Alert*\n\nAlerts are active! Current {$monthLabel} usage: *{$used} / 1,000* ({$left} free left).";
+        $waRes = sendUsageAlertWhatsApp($phoneNumberId, $settings['admin_phone'], $waTxt);
+        $results[] = ($waRes['code'] >= 200 && $waRes['code'] < 300) ? 'WA sent' : ('WA err ' . $waRes['code']);
+    }
+
+    if (!empty($settings['admin_email']) && filter_var($settings['admin_email'], FILTER_VALIDATE_EMAIL)) {
+        $appName = htmlspecialchars($brand['app_name'], ENT_QUOTES, 'UTF-8');
+        $subj = "[TEST] {$brand['app_name']} — Email & Limit Alerts Active";
+        $html = "
+          <div style=\"font-family:Arial,sans-serif;max-width:560px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;\">
+            <div style=\"background:#064e3b;color:#ffffff;padding:18px 22px;\">
+              <div style=\"font-size:12px;opacity:0.85;text-transform:uppercase;\">{$appName}</div>
+              <div style=\"font-size:18px;font-weight:700;margin-top:4px;\">Email Alerts Verified &amp; Active</div>
+            </div>
+            <div style=\"padding:20px 22px;color:#0f172a;font-size:14px;line-height:1.6;\">
+              <p style=\"margin:0 0 12px;\">Your email alerts from <strong>{$appName}</strong> are configured properly!</p>
+              <ul style=\"margin:0 0 14px;padding-left:18px;color:#334155;\">
+                <li><strong>New Appointments:</strong> Instant email with customer details &amp; Google Meet link.</li>
+                <li><strong>1,000 Free Limit:</strong> Automatic alerts at 800 (80%), 950 (95%), &amp; 1,000 (100%).</li>
+                <li><strong>Current Usage ({$monthLabel}):</strong> {$used} / 1,000 used ({$left} free left).</li>
+              </ul>
+              <a href=\"https://reachskyline.com/chat-session/wa-inbox.php\" style=\"display:inline-block;background:#059669;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600;font-size:13px;\">Open {$appName}</a>
+            </div>
+          </div>";
+        $mailOk = sendBrandedHtmlEmail($settings['admin_email'], $subj, $html);
+        $results[] = $mailOk ? 'Email sent' : 'Email failed';
+    }
+
+    return !empty($results) ? implode(' | ', $results) : 'Add an Admin Email or WhatsApp number first.';
 }
 
 function sendUsageAlertWhatsApp($phoneNumberId, $toPhone, $text) {
@@ -197,6 +328,8 @@ function sendAppointmentBookingEmail($booking) {
         return false;
     }
 
+    $brand = getBrandSettings();
+    $appName = htmlspecialchars($brand['app_name'], ENT_QUOTES, 'UTF-8');
     $name = trim((string)($booking['name'] ?? 'WhatsApp Lead')) ?: 'WhatsApp Lead';
     $phone = trim((string)($booking['phone'] ?? ''));
     $industry = trim((string)($booking['industry'] ?? '')) ?: 'Not specified';
@@ -204,20 +337,31 @@ function sendAppointmentBookingEmail($booking) {
     $slotLabel = trim((string)($booking['slot_label'] ?? ''));
     $meetLink = trim((string)($booking['meet_link'] ?? ''));
 
-    $subj = "[New WhatsApp Appointment] {$name} - {$slotLabel}";
-    $lines = [
-        "New 1-on-1 Discovery Appointment Booked via WhatsApp!",
-        "------------------------------------------------------",
-        "Customer Name : {$name}",
-        "WhatsApp/Phone: +{$phone}",
-        "Industry      : {$industry}",
-        "Workflow      : {$wfName}",
-        "Booked Slot   : {$slotLabel}",
-        $meetLink !== '' ? "Google Meet   : {$meetLink}" : "Google Meet   : Check Google Calendar event",
-        "------------------------------------------------------",
-        "View Chat Inbox: https://reachskyline.com/chat-session/wa-inbox.php",
-    ];
-    $headers = "From: Reach Skyline Bot <noreply@reachskyline.com>\r\nContent-Type: text/plain; charset=UTF-8\r\n";
-    return @mail($toEmail, $subj, implode("\n", $lines), $headers);
+    $subj = "[New Booking] {$name} — {$slotLabel}";
+    $meetHtml = $meetLink !== ''
+        ? "<a href=\"" . htmlspecialchars($meetLink, ENT_QUOTES, 'UTF-8') . "\" style=\"color:#059669;font-weight:600;\">" . htmlspecialchars($meetLink, ENT_QUOTES, 'UTF-8') . "</a>"
+        : "<span style=\"color:#64748b;\">Saved in Google Calendar</span>";
+
+    $html = "
+      <div style=\"font-family:Arial,sans-serif;max-width:560px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;\">
+        <div style=\"background:#064e3b;color:#ffffff;padding:18px 22px;\">
+          <div style=\"font-size:12px;opacity:0.85;text-transform:uppercase;\">{$appName}</div>
+          <div style=\"font-size:18px;font-weight:700;margin-top:4px;\">New 1-on-1 Appointment Booked</div>
+        </div>
+        <div style=\"padding:20px 22px;color:#0f172a;font-size:14px;\">
+          <table style=\"width:100%;border-collapse:collapse;\">
+            <tr><td style=\"padding:8px 0;color:#64748b;width:140px;\">Customer Name</td><td style=\"padding:8px 0;font-weight:700;\">" . htmlspecialchars($name, ENT_QUOTES, 'UTF-8') . "</td></tr>
+            <tr><td style=\"padding:8px 0;color:#64748b;\">WhatsApp / Phone</td><td style=\"padding:8px 0;font-weight:600;\">+" . htmlspecialchars($phone, ENT_QUOTES, 'UTF-8') . "</td></tr>
+            <tr><td style=\"padding:8px 0;color:#64748b;\">Industry</td><td style=\"padding:8px 0;\">" . htmlspecialchars($industry, ENT_QUOTES, 'UTF-8') . "</td></tr>
+            <tr><td style=\"padding:8px 0;color:#64748b;\">Workflow</td><td style=\"padding:8px 0;\">" . htmlspecialchars($wfName, ENT_QUOTES, 'UTF-8') . "</td></tr>
+            <tr><td style=\"padding:8px 0;color:#64748b;\">Booked Slot</td><td style=\"padding:8px 0;font-weight:700;color:#059669;\">" . htmlspecialchars($slotLabel, ENT_QUOTES, 'UTF-8') . "</td></tr>
+            <tr><td style=\"padding:8px 0;color:#64748b;\">Google Meet</td><td style=\"padding:8px 0;\">{$meetHtml}</td></tr>
+          </table>
+          <div style=\"margin-top:16px;\">
+            <a href=\"https://reachskyline.com/chat-session/wa-inbox.php\" style=\"display:inline-block;background:#059669;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600;font-size:13px;\">Open {$appName}</a>
+          </div>
+        </div>
+      </div>";
+    return sendBrandedHtmlEmail($toEmail, $subj, $html);
 }
 ?>
