@@ -16,6 +16,7 @@
 
 require_once __DIR__ . '/wa-config.php';
 require_once __DIR__ . '/wa-workflows.php';
+require_once __DIR__ . '/wa-usage.php';
 
 $isCli = (php_sapi_name() === 'cli');
 if (!$isCli) {
@@ -150,6 +151,11 @@ foreach ($bookings as $idx => &$b) {
 
     $ok = ($apiRes['code'] >= 200 && $apiRes['code'] < 300);
     if ($ok) {
+        $usageCat = ($sendMode === 'service_ad_72h_window')
+            ? 'ad_free'
+            : (($sendMode === 'utility_template') ? 'template' : 'service');
+        recordOutgoingUsage($usageCat, $phoneNumberId);
+
         $b['reminded'] = true;
         $b['reminded_at'] = $now;
         $b['reminder_mode'] = $sendMode;

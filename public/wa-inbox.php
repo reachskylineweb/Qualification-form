@@ -7,6 +7,7 @@
 session_start();
 require_once __DIR__ . '/wa-config.php';
 require_once __DIR__ . '/wa-workflows.php';
+require_once __DIR__ . '/wa-usage.php';
 
 // ==================== AUTHENTICATION ====================
 $loginError = '';
@@ -138,6 +139,7 @@ if (isset($_GET['api'])) {
             'total_leads' => $totalLeads,
             'completed_leads' => $completedLeads,
             'chats' => $chats,
+            'usage' => getMonthlyUsage(),
             'server_time' => time(),
         ]);
         exit;
@@ -204,6 +206,7 @@ if (isset($_GET['api'])) {
 
         $res = sendManualWhatsAppMessage($phoneNumberId, $toPhone, $text);
         if ($res['code'] >= 200 && $res['code'] < 300) {
+            recordOutgoingUsage(isSessionWithinAd72hWindow($session) ? 'ad_free' : 'service', $phoneNumberId);
             if (!isset($session['messages']) || !is_array($session['messages'])) {
                 $session['messages'] = [];
             }
@@ -512,6 +515,32 @@ if (isset($_GET['api'])) {
             'data' => $decoded,
             'error' => $decoded['error']['message'] ?? '',
         ]);
+        exit;
+    }
+
+    // --- 11. MONTHLY 1,000 LIMIT ALERT SETTINGS & TEST ---
+    if ($apiAction === 'alert_settings') {
+        echo json_encode([
+            'ok' => true,
+            'settings' => getAlertSettings(),
+            'usage' => getMonthlyUsage(),
+        ]);
+        exit;
+    }
+
+    if ($apiAction === 'save_alert_settings' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $saved = saveAlertSettings($input);
+        echo json_encode(['ok' => true, 'settings' => $saved]);
+        exit;
+    }
+
+    if ($apiAction === 'test_alert' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $saved = saveAlertSettings($input);
+        $usage = getMonthlyUsage();
+        $resMsg = dispatchUsageLimitAlert(800, array_merge($usage, ['service_used' => $usage['service_used']]), WA_PHONE_NUMBER_ID);
+        echo json_encode(['ok' => true, 'result' => $resMsg, 'settings' => $saved]);
         exit;
     }
 
@@ -1069,6 +1098,29 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
               </div>
             </div>
 
+            <div id="dashUsageAlertBanner" style="display:none;padding:12px 16px;border-radius:10px;margin-bottom:16px;font-size:13px;font-weight:500;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;"></div>
+
+            <div class="card-box" id="dashUsageCard" style="margin-bottom:16px;padding:14px 18px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
+                <div>
+                  <span style="font-size:13px;font-weight:700;color:var(--text);">Monthly Free Quota (Meta Cloud API)</span>
+                  <span id="dashUsageMonth" style="font-size:11.5px;color:var(--muted);margin-left:6px;"></span>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <span class="badge badge-done" id="dashAdFreeBadge">Ad 72h Free: 0</span>
+                  <span class="badge badge-wf" id="dashTplBadge">Templates: 0</span>
+                  <button type="button" class="btn-outline" style="padding:3px 9px;font-size:11px;" onclick="switchTab('entry')">Alert Settings</button>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:baseline;font-size:12.5px;margin-bottom:6px;">
+                <span><strong id="dashUsageCount" style="font-size:15px;">0</strong> / 1,000 Free Service Replies Used</span>
+                <span id="dashUsagePct" style="font-weight:700;color:var(--primary);">0% (1,000 left)</span>
+              </div>
+              <div style="width:100%;height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
+                <div id="dashUsageBar" style="width:0%;height:100%;background:var(--primary);border-radius:999px;transition:width 0.3s ease;"></div>
+              </div>
+            </div>
+
             <div class="kpi-grid">
               <div class="kpi-card">
                 <div>
@@ -1460,6 +1512,32 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 <button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="copyText('Hi {{1}}, gentle reminder for your 1-on-1 Reach Skyline Discovery Meet on {{2}} at {{3}}. See you in the meet!')">Copy</button>
               </div>
             </div>
+
+            <div class="card-box">
+              <h2 style="font-size:16px;font-weight:700;margin-bottom:6px;">Monthly 1,000 Message Limit Alerts &amp; Safety</h2>
+              <p style="font-size:12.5px;color:var(--muted);margin-bottom:14px;">
+                Get instant alerts at <strong>80% (800)</strong>, <strong>95% (950)</strong>, and <strong>100% (1,000)</strong> free monthly service replies. (Click-to-WhatsApp Ad 72h chats do not reduce this 1,000 count.)
+              </p>
+              <div class="form-grid-2" style="margin-bottom:12px;">
+                <div>
+                  <label class="field-label">Admin WhatsApp Number (with 91, e.g. 919876543210)</label>
+                  <input type="text" id="alertAdminPhone" class="field-input" placeholder="e.g. 919876543210" />
+                </div>
+                <div>
+                  <label class="field-label">Admin Alert Email (Optional)</label>
+                  <input type="email" id="alertAdminEmail" class="field-input" placeholder="e.g. reachskylineweb187@gmail.com" />
+                </div>
+              </div>
+              <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;margin-bottom:12px;">
+                <input type="checkbox" id="alertPauseCheck" />
+                <span>Auto-pause non-Ad bot replies after 1,000 messages (leave unchecked to continue on Meta billing)</span>
+              </label>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                <button type="button" class="btn-primary" onclick="saveAlertSettingsUI()">Save Alert Settings</button>
+                <button type="button" class="btn-outline" onclick="sendTestAlertUI()">Send Test Alert</button>
+              </div>
+              <p id="alertStatusMsg" style="font-size:12px;color:var(--primary);font-weight:500;margin-top:10px;"></p>
+            </div>
           </div>
         </div>
       </div>
@@ -1471,6 +1549,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
   <script>
     let allChats = [];
+    let usageData = { month: '', limit: 1000, service_used: 0, ad_free_used: 0, template_used: 0 };
     let totalLeadsCount = 0;
     let completedLeadsCount = 0;
     let activePhoneKey = null;
@@ -1553,7 +1632,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       if (mobTitle) mobTitle.textContent = TAB_TITLES[tabName] || 'Reach Skyline';
       closeMobileSidebar();
       if (tabName === 'workflows') fetchWorkflows();
-      if (tabName === 'entry') loadIceBreakers();
+      if (tabName === 'entry') { loadIceBreakers(); loadAlertSettings(); }
       if (tabName === 'dashboard') renderDashboard();
       if (tabName === 'contacts') renderContactsTable();
     }
@@ -1596,8 +1675,57 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       }
     };
 
+    function renderUsageQuota() {
+      const u = usageData || {};
+      const used = Number(u.service_used || 0);
+      const limit = Number(u.limit || 1000);
+      const pct = Math.min(100, Math.round((used / limit) * 100));
+      const left = Math.max(0, limit - used);
+
+      const monthEl = document.getElementById('dashUsageMonth');
+      const countEl = document.getElementById('dashUsageCount');
+      const pctEl = document.getElementById('dashUsagePct');
+      const barEl = document.getElementById('dashUsageBar');
+      const adBadge = document.getElementById('dashAdFreeBadge');
+      const tplBadge = document.getElementById('dashTplBadge');
+      const bannerEl = document.getElementById('dashUsageAlertBanner');
+
+      if (monthEl) monthEl.textContent = u.month ? `(${u.month})` : '';
+      if (countEl) countEl.textContent = used.toLocaleString();
+      if (adBadge) adBadge.textContent = `Ad 72h Free: ${Number(u.ad_free_used || 0).toLocaleString()}`;
+      if (tplBadge) tplBadge.textContent = `Templates: ${Number(u.template_used || 0).toLocaleString()}`;
+      if (barEl) {
+        barEl.style.width = pct + '%';
+        barEl.style.background = used >= limit ? '#dc2626' : (used >= 800 ? '#d97706' : 'var(--primary)');
+      }
+      if (pctEl) {
+        pctEl.style.color = used >= limit ? '#dc2626' : (used >= 800 ? '#d97706' : 'var(--primary)');
+        pctEl.textContent = used >= limit
+          ? `100% — Limit Reached (+${used - limit} paid)`
+          : `${pct}% (${left.toLocaleString()} left)`;
+      }
+      if (bannerEl) {
+        if (used >= limit) {
+          bannerEl.style.display = 'flex';
+          bannerEl.style.background = '#fef2f2';
+          bannerEl.style.border = '1px solid #fecaca';
+          bannerEl.style.color = '#991b1b';
+          bannerEl.innerHTML = `<span>🚨 <strong>1,000 Free Monthly Service Limit Reached (${used.toLocaleString()} / 1,000)!</strong> Additional non-Ad replies cost ~₹0.136/msg. Click-to-WhatsApp Ad (72h) chats remain ₹0 FREE.</span><button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;border-color:#fca5a5;color:#991b1b;" onclick="switchTab('entry')">Manage Alerts</button>`;
+        } else if (used >= 800) {
+          bannerEl.style.display = 'flex';
+          bannerEl.style.background = '#fffbeb';
+          bannerEl.style.border = '1px solid #fde68a';
+          bannerEl.style.color = '#92400e';
+          bannerEl.innerHTML = `<span>⚠️ <strong>Heads Up:</strong> You have used <strong>${used.toLocaleString()} / 1,000 (${pct}%)</strong> free monthly WhatsApp replies (${left} left).</span><button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;border-color:#fcd34d;color:#92400e;" onclick="switchTab('entry')">Alert Settings</button>`;
+        } else {
+          bannerEl.style.display = 'none';
+        }
+      }
+    }
+
     // ==================== DASHBOARD & CONTACTS ====================
     function renderDashboard() {
+      renderUsageQuota();
       const inProg = Math.max(0, totalLeadsCount - completedLeadsCount);
       const rate = totalLeadsCount > 0 ? Math.round((completedLeadsCount / totalLeadsCount) * 100) : 0;
       const activeWf = allWorkflows.filter(w => w.enabled).length;
@@ -1953,6 +2081,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
           allChats = json.chats || [];
           totalLeadsCount = json.total_leads || 0;
           completedLeadsCount = json.completed_leads || 0;
+          if (json.usage) usageData = json.usage;
           renderChatList();
         }
       } catch {}
@@ -2581,6 +2710,57 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       } else {
         statusEl.textContent = json.error || 'Could not update Ice Breakers';
       }
+    };
+
+    window.loadAlertSettings = async () => {
+      try {
+        const res = await fetch('wa-inbox.php?api=alert_settings', { cache: 'no-store' });
+        const json = await res.json();
+        if (json.ok && json.settings) {
+          document.getElementById('alertAdminPhone').value = json.settings.admin_phone || '';
+          document.getElementById('alertAdminEmail').value = json.settings.admin_email || '';
+          document.getElementById('alertPauseCheck').checked = !!json.settings.pause_at_limit;
+        }
+      } catch {}
+    };
+
+    window.saveAlertSettingsUI = async () => {
+      const statusEl = document.getElementById('alertStatusMsg');
+      statusEl.textContent = 'Saving alert settings...';
+      const payload = {
+        admin_phone: document.getElementById('alertAdminPhone').value.trim(),
+        admin_email: document.getElementById('alertAdminEmail').value.trim(),
+        pause_at_limit: document.getElementById('alertPauseCheck').checked,
+      };
+      const res = await fetch('wa-inbox.php?api=save_alert_settings', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        document.getElementById('alertAdminPhone').value = json.settings.admin_phone || '';
+        statusEl.textContent = 'Alert settings saved! Notifications will trigger at 800, 950, and 1,000 messages.';
+        showToast('Alert settings saved!');
+      } else {
+        statusEl.textContent = 'Failed to save alert settings.';
+      }
+    };
+
+    window.sendTestAlertUI = async () => {
+      const statusEl = document.getElementById('alertStatusMsg');
+      statusEl.textContent = 'Sending test alert...';
+      const payload = {
+        admin_phone: document.getElementById('alertAdminPhone').value.trim(),
+        admin_email: document.getElementById('alertAdminEmail').value.trim(),
+        pause_at_limit: document.getElementById('alertPauseCheck').checked,
+      };
+      const res = await fetch('wa-inbox.php?api=test_alert', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      statusEl.textContent = json.ok ? ('Test result: ' + (json.result || 'Done')) : 'Test alert failed.';
+      showToast('Test alert triggered!');
     };
 
     // Initial Load + Live Polling

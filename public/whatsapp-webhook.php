@@ -10,6 +10,7 @@
 // ==================== CONFIGURATION & WORKFLOW STORE ====================
 require_once __DIR__ . '/wa-config.php';
 require_once __DIR__ . '/wa-workflows.php';
+require_once __DIR__ . '/wa-usage.php';
 
 // ==================== 1. WEBHOOK VERIFICATION (GET) ====================
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -156,6 +157,19 @@ if ($isExplicitRestart || $isNewAdClick || $isCompletedReentry) {
 $GLOBALS['ACTIVE_WA_SESSION'] = &$session;
 $GLOBALS['ACTIVE_WA_SESSION_FILE'] = $sessionFile;
 
+if ($adSourceId !== '') {
+    $session['ad_source_id'] = $adSourceId;
+    $session['ad_referral_at'] = time();
+}
+
+// Optional safety: pause automated non-Ad bot replies if user enabled stop-at-1000
+if (isServiceBotBlockedByLimit($session)) {
+    saveSession($sessionFile, $session);
+    logWebhookDebug("Bot auto-paused: monthly 1000 free limit reached for {$fromPhone}");
+    echo json_encode(['status' => 'monthly_limit_paused']);
+    exit;
+}
+
 // ==================== 4. DYNAMIC WORKFLOW ENGINE ====================
 
 // CASE A: Start a fresh workflow!
@@ -168,6 +182,7 @@ if ($session['step'] === 'start') {
     $session['workflow_name'] = $workflow['name'];
     if ($adSourceId !== '') {
         $session['ad_source_id'] = $adSourceId;
+        $session['ad_referral_at'] = time();
     }
 
     if (!$firstStep) {
@@ -695,6 +710,10 @@ function callMetaGraphApi($phoneNumberId, $data) {
 
     if ($httpCode < 200 || $httpCode >= 300) {
         logWebhookDebug("Meta API Error ($httpCode): $err $response");
+    } elseif (!isset($data['status'])) {
+        // Record outgoing message against monthly 1,000 limit (excluding read receipts)
+        $isAdFree = !empty($GLOBALS['ACTIVE_WA_SESSION']) && isSessionWithinAd72hWindow($GLOBALS['ACTIVE_WA_SESSION']);
+        recordOutgoingUsage($isAdFree ? 'ad_free' : 'service', $phoneNumberId);
     }
 
     return ['code' => $httpCode, 'body' => $response];
