@@ -25,6 +25,14 @@ var CAL_SLOT_HOURS = [10, 11, 12, 14, 15, 16, 17, 18]; // Available slot start h
 var CAL_SLOT_DURATION_MINS = 30;  // 30-min appointments (matching your Google Calendar)
 var CAL_TIMEZONE = 'Asia/Kolkata';
 
+// ==================== PERMISSION TEST HELPER (RUN THIS ONCE!) ====================
+function authorizeCalendar() {
+  var calName = CalendarApp.getDefaultCalendar().getName();
+  var apiOk = (typeof Calendar !== 'undefined' && Calendar.Events);
+  Logger.log('Calendar OK: ' + calName + ' | Google Calendar API enabled: ' + apiOk);
+  return { ok: true, calendar: calName, apiEnabled: !!apiOk };
+}
+
 // ==================== HTTP HANDLERS ====================
 
 function doGet(e) {
