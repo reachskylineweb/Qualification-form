@@ -777,13 +777,25 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     /* AskEva-Style App Shell & Clean White Sidebar */
     .studio-shell { display: flex; width: 100%; height: 100dvh; overflow: hidden; }
     .app-sidebar {
-      width: 244px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border);
-      display: flex; flex-direction: column; height: 100dvh; transition: width 0.18s ease, transform 0.2s ease; z-index: 40;
+      position: relative; width: 244px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; height: 100dvh; transition: width 0.2s ease, transform 0.2s ease, border-color 0.2s ease; z-index: 40;
     }
-    .app-sidebar.collapsed { width: 68px; }
-    .app-sidebar.collapsed .sb-hide { display: none !important; }
-    .app-sidebar.collapsed .sb-item { justify-content: center; padding: 10px 0; }
-    .app-sidebar.collapsed .sb-brand { justify-content: center; padding: 14px 8px; }
+    .app-sidebar.collapsed { width: 0; min-width: 0; border-right-color: transparent; }
+    .app-sidebar.collapsed > *:not(.sb-line-toggle) { opacity: 0; visibility: hidden; pointer-events: none; overflow: hidden; }
+    .sb-line-toggle {
+      position: absolute; top: 50%; right: -13px; transform: translateY(-50%);
+      width: 26px; height: 42px; border-radius: 999px;
+      background: var(--surface); border: 1px solid var(--border-strong); color: var(--muted);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.10);
+      display: inline-flex; align-items: center; justify-content: center; cursor: pointer; z-index: 45;
+      transition: all 0.18s ease;
+    }
+    .sb-line-toggle:hover { color: var(--primary); border-color: var(--primary); background: var(--primary-soft); }
+    .sb-line-toggle svg { transition: transform 0.2s ease; }
+    .app-sidebar.collapsed .sb-line-toggle {
+      right: -24px; border-left: none; border-radius: 0 10px 10px 0; background: var(--surface);
+    }
+    .app-sidebar.collapsed .sb-line-toggle svg { transform: rotate(180deg); }
 
     .sb-brand {
       height: 62px; padding: 0 14px; border-bottom: 1px solid var(--border);
@@ -795,14 +807,9 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
     .sb-logo-pill img { height: 22px; width: 22px; object-fit: contain; }
-    .sb-title { font-size: 14px; font-weight: 700; color: var(--text); white-space: nowrap; }
+    .sb-title { font-size: 14px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .sb-live { font-size: 11px; color: var(--primary); font-weight: 600; white-space: nowrap; display: flex; align-items: center; gap: 5px; }
     .sb-dot { width: 7px; height: 7px; border-radius: 50%; background: #10b981; display: inline-block; }
-    .sb-collapse-btn {
-      background: var(--bg); border: 1px solid var(--border); color: var(--muted); width: 28px; height: 28px;
-      border-radius: 7px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
-    }
-    .sb-collapse-btn:hover { color: var(--text); border-color: var(--border-strong); }
 
     .sb-nav { flex: 1; overflow-y: auto; padding: 12px 10px; display: flex; flex-direction: column; gap: 3px; }
     .sb-group-label {
@@ -1058,24 +1065,55 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
     .toast { position: fixed; bottom: 18px; right: 18px; z-index: 99; background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 13px; font-weight: 600; box-shadow: 0 10px 25px rgba(15,23,42,0.2); display: none; }
 
+    .gf-adv-opt-row { display: grid; grid-template-columns: 130px 1fr 180px; gap: 8px; margin-top: 6px; align-items: center; }
+    .contacts-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
     @media (max-width: 1050px) {
       .dash-split, .editor-split { grid-template-columns: 1fr; }
       .wa-phone-mock { position: static; margin-top: 10px; }
     }
     @media (max-width: 768px) {
       .mobile-topbar { display: flex; }
-      .app-sidebar { position: fixed; top: 0; left: 0; bottom: 0; transform: translateX(-100%); width: 254px !important; }
+      .app-sidebar { position: fixed; top: 0; left: 0; bottom: 0; transform: translateX(-100%); width: 260px !important; border-right: 1px solid var(--border) !important; }
       .app-sidebar.mobile-open { transform: translateX(0); }
-      .app-sidebar.collapsed .sb-hide { display: initial !important; }
-      .sb-collapse-btn { display: none; }
+      .app-sidebar.collapsed > *:not(.sb-line-toggle) { opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; }
+      .sb-line-toggle { display: none !important; }
       .sidebar { width: 100%; min-width: 0; }
       .main { display: none; width: 100%; }
       .inbox-app.chat-open .sidebar { display: none; }
       .inbox-app.chat-open .main { display: flex; }
       .back-btn { display: inline-flex; }
       .msg-row { max-width: 88%; }
-      .studio-scroll { padding: 14px; }
+      .studio-scroll { padding: 14px 14px 28px; }
+      .page-header { flex-direction: column; align-items: stretch; gap: 10px; margin-bottom: 16px; }
+      .page-title { font-size: 19px; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+      .kpi-card { padding: 12px 13px; border-radius: 12px; gap: 8px; }
+      .kpi-val { font-size: 22px; }
+      .kpi-icon-box { width: 34px; height: 34px; border-radius: 9px; }
+      .card-box { padding: 14px 15px; border-radius: 12px; margin-bottom: 12px; }
+      .wf-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+      .wf-card { padding: 14px 15px; }
+      .contacts-toolbar { width: 100%; }
+      .contacts-toolbar select, .contacts-toolbar input { width: 100% !important; min-width: 0 !important; }
+      .main-header { padding: 10px 12px; gap: 8px; }
+      .header-actions { width: 100%; justify-content: flex-start; }
+      .header-actions .btn-outline { padding: 6px 10px; font-size: 12px; }
+      .messages { padding: 12px; }
+      .composer-wrap { padding: 10px 12px; }
+      .composer input { font-size: 15px; padding: 9px 12px; }
+      .composer button { padding: 9px 14px; }
+      .window-bar { flex-wrap: wrap; gap: 4px; }
+      .editor-top { padding: 10px 12px; }
+      .gf-header-card, .gf-card { padding: 14px; border-radius: 12px; }
       .gf-top-row { grid-template-columns: 1fr; }
+      .gf-q-badge { flex-wrap: wrap; width: 100%; }
+      .gf-short-title { min-width: 0; flex: 1; }
+      .gf-adv-opt-row { grid-template-columns: 1fr; }
+      .gf-add-bar { gap: 7px; padding-bottom: 22px; }
+      .gf-add-bar button { flex: 1 1 calc(50% - 5px); justify-content: center; padding: 8px 10px; font-size: 12px; }
+      .form-grid-2 { grid-template-columns: 1fr; }
+      .toast { left: 14px; right: 14px; bottom: 14px; text-align: center; }
     }
   </style>
 </head>
@@ -1098,6 +1136,9 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
   <div class="studio-shell">
     <!-- CLEAN ASKEVA-STYLE LEFT SIDEBAR -->
     <aside class="app-sidebar" id="appSidebar">
+      <button type="button" class="sb-line-toggle" id="sbLineToggleBtn" title="Hide Sidebar" onclick="toggleSidebarCollapse()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
       <div class="sb-brand">
         <div class="sb-brand-left">
           <div class="sb-logo-pill"><img id="sidebarBrandLogo" src="<?= htmlspecialchars($brandLogoUrl) ?>" alt="<?= htmlspecialchars($brandCfg['app_name']) ?>" /></div>
@@ -1106,9 +1147,6 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
             <div class="sb-live"><span class="sb-dot"></span> +91 79044 49342</div>
           </div>
         </div>
-        <button type="button" class="sb-collapse-btn" title="Collapse Sidebar" onclick="toggleSidebarCollapse()">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
-        </button>
       </div>
 
       <nav class="sb-nav">
@@ -1150,13 +1188,6 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
           <span class="sb-item-left">
             <span class="sb-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></span>
             <span class="sb-hide">Flow Builder</span>
-          </span>
-        </button>
-
-        <button type="button" class="sb-item" data-tab="entry" onclick="switchTab('entry')">
-          <span class="sb-item-left">
-            <span class="sb-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></span>
-            <span class="sb-hide">Entry &amp; Setup</span>
           </span>
         </button>
 
@@ -1386,7 +1417,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 <h1 class="page-title">Contacts &amp; Leads</h1>
                 <p class="page-sub">Filter by workflow &amp; completion status, inspect answers, or jump into live WhatsApp chat.</p>
               </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <div class="contacts-toolbar">
                 <select id="contactsWfSelect" class="field-select" style="width:auto;min-width:190px;background:#fff;" onchange="renderContactsTable()">
                   <option value="">All Workflows</option>
                 </select>
@@ -1515,121 +1546,14 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         </div>
       </div>
 
-      <!-- TAB 5: ENTRY LINKS, ICE BREAKERS & CHANNEL SETUP -->
-      <div class="view-panel" id="panel-entry">
-        <div class="studio-scroll">
-          <div class="studio-container" style="max-width:820px;">
-            <div class="page-header">
-              <div>
-                <h1 class="page-title">Entry &amp; Setup</h1>
-                <p class="page-sub">Share pre-filled WhatsApp links, configure 1-tap starter buttons, and check channel health.</p>
-              </div>
-            </div>
-
-            <div class="card-box">
-              <h2 style="font-size:16px;font-weight:700;margin-bottom:6px;">Pre-Filled "Hi" WhatsApp Links</h2>
-              <p style="font-size:12.5px;color:var(--muted);margin-bottom:14px;">When customers tap these links, <strong>"Hi"</strong> is already typed inside their WhatsApp message box — they only tap Send.</p>
-
-              <label class="field-label">Default Qualification Link</label>
-              <div class="wf-link-box" style="margin-bottom:10px;">
-                <span>https://wa.me/917904449342?text=Hi</span>
-                <button type="button" class="btn-primary" style="padding:5px 12px;font-size:12px;" onclick="copyText('https://wa.me/917904449342?text=Hi')">Copy Link</button>
-              </div>
-
-              <label class="field-label">Custom Branded Pre-fill Link</label>
-              <div class="wf-link-box">
-                <span>https://wa.me/917904449342?text=Hi%2C%20I%20would%20like%20to%20connect%20with%20Reach%20Skyline</span>
-                <button type="button" class="btn-outline" style="padding:5px 12px;font-size:12px;" onclick="copyText('https://wa.me/917904449342?text=Hi%2C%20I%20would%20like%20to%20connect%20with%20Reach%20Skyline')">Copy Link</button>
-              </div>
-            </div>
-
-            <div class="card-box">
-              <h2 style="font-size:16px;font-weight:700;margin-bottom:6px;">WhatsApp Ice Breakers (1-Tap Chat Starters)</h2>
-              <p style="font-size:12.5px;color:var(--muted);margin-bottom:14px;">Shown inside an empty WhatsApp chat for first-time visitors (no emojis allowed by Meta; max 80 chars each).</p>
-
-              <div style="margin-bottom:12px;">
-                <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
-                  <input type="checkbox" id="ibWelcomeCheck" checked />
-                  <span>Auto-send welcome greeting when a new customer opens the chat</span>
-                </label>
-              </div>
-
-              <div class="form-grid-2" style="margin-bottom:14px;">
-                <div>
-                  <label class="field-label">Prompt 1</label>
-                  <input type="text" id="ibPrompt1" class="field-input" maxlength="80" value="Hi, let's connect with Reach Skyline" />
-                </div>
-                <div>
-                  <label class="field-label">Prompt 2 (Optional)</label>
-                  <input type="text" id="ibPrompt2" class="field-input" maxlength="80" placeholder="e.g. I want to book a 1-on-1 discovery call" />
-                </div>
-                <div>
-                  <label class="field-label">Prompt 3 (Optional)</label>
-                  <input type="text" id="ibPrompt3" class="field-input" maxlength="80" placeholder="Optional starter prompt" />
-                </div>
-                <div>
-                  <label class="field-label">Prompt 4 (Optional)</label>
-                  <input type="text" id="ibPrompt4" class="field-input" maxlength="80" placeholder="Optional starter prompt" />
-                </div>
-              </div>
-
-              <div style="display:flex;gap:10px;flex-wrap:wrap;">
-                <button type="button" class="btn-primary" onclick="saveIceBreakers()">Save Ice Breakers Live</button>
-                <button type="button" class="btn-outline" onclick="loadIceBreakers()">Refresh Current</button>
-              </div>
-              <p id="ibStatusMsg" style="font-size:12px;color:var(--primary);font-weight:500;margin-top:10px;"></p>
-            </div>
-
-            <div class="card-box">
-              <h2 style="font-size:16px;font-weight:700;margin-bottom:10px;">Connected Channel Info</h2>
-              <div class="form-grid-2">
-                <div>
-                  <div class="summary-label">WhatsApp Number</div>
-                  <div class="summary-val" style="color:var(--primary);">+91 79044 49342 (Live)</div>
-                </div>
-                <div>
-                  <div class="summary-label">Phone Number ID</div>
-                  <div class="summary-val"><?= htmlspecialchars(WA_PHONE_NUMBER_ID) ?></div>
-                </div>
-                <div>
-                  <div class="summary-label">Webhook URL</div>
-                  <div class="summary-val" style="font-size:12px;">https://reachskyline.com/chat-session/whatsapp-webhook.php</div>
-                </div>
-                <div>
-                  <div class="summary-label">Chat Storage &amp; Google Sheet</div>
-                  <div class="summary-val" style="color:var(--primary);">Saved permanently + Syncing live</div>
-                </div>
-              </div>
-            </div>
-
-            <div class="card-box">
-              <h2 style="font-size:16px;font-weight:700;margin-bottom:6px;">Automated Appointment Reminders (Multi-Day Ready)</h2>
-              <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px;">
-                Even if a customer books on Monday for Wednesday, reminders auto-send ~1 hour before the slot (free inside 24h/72h Ad window, or via Utility Template if later).
-              </p>
-              <label class="field-label">1. cPanel Cron Command (Run Every 15 Minutes)</label>
-              <div class="wf-link-box" style="margin-bottom:10px;">
-                <span>*/15 * * * * curl -s "https://reachskyline.com/chat-session/wa-reminders.php?key=<?= htmlspecialchars(WA_VERIFY_TOKEN) ?>" &gt;/dev/null 2&gt;&amp;1</span>
-                <button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="copyText('curl -s &quot;https://reachskyline.com/chat-session/wa-reminders.php?key=<?= htmlspecialchars(WA_VERIFY_TOKEN) ?>&quot; >/dev/null 2>&1')">Copy</button>
-              </div>
-              <label class="field-label">2. Meta Utility Template (Create Once in WhatsApp Manager: Category = Utility, Name = <code><?= htmlspecialchars(WA_REMINDER_TEMPLATE_NAME) ?></code>)</label>
-              <div class="wf-link-box">
-                <span>Hi {{1}}, gentle reminder for your 1-on-1 Reach Skyline Discovery Meet on {{2}} at {{3}}. See you in the meet!</span>
-                <button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="copyText('Hi {{1}}, gentle reminder for your 1-on-1 Reach Skyline Discovery Meet on {{2}} at {{3}}. See you in the meet!')">Copy</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- TAB 6: ADMIN SETTINGS (BRANDING, LOGO, PASSWORD, EMAIL ALERTS) -->
+      <!-- TAB 5: ADMIN SETTINGS (BRANDING, LOGO, PASSWORD, ALERTS, CHANNEL & ENTRY LINKS) -->
       <div class="view-panel" id="panel-admin">
         <div class="studio-scroll">
           <div class="studio-container" style="max-width:920px;">
             <div class="page-header">
               <div>
                 <h1 class="page-title">Admin Settings</h1>
-                <p class="page-sub">Customize software branding, logo, login password &amp; email alert preferences.</p>
+                <p class="page-sub">Manage branding, logo, password, email alerts, WhatsApp links &amp; channel setup.</p>
               </div>
             </div>
 
@@ -1726,6 +1650,90 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
               <button type="button" class="btn-primary" onclick="changePasswordUI()">Update Login Password</button>
               <p id="pwdStatusMsg" style="font-size:12px;color:var(--primary);font-weight:500;margin-top:10px;"></p>
             </div>
+
+            <!-- Card 4: Pre-Filled WhatsApp Links & Ice Breakers -->
+            <div class="card-box">
+              <h2 style="font-size:16px;font-weight:700;margin-bottom:6px;">WhatsApp Entry Links &amp; 1-Tap Ice Breakers</h2>
+              <p style="font-size:12.5px;color:var(--muted);margin-bottom:14px;">Share pre-filled "Hi" links on ads or configure 1-tap starter prompts for first-time visitors.</p>
+
+              <label class="field-label">Default Qualification Link</label>
+              <div class="wf-link-box" style="margin-bottom:10px;">
+                <span>https://wa.me/917904449342?text=Hi</span>
+                <button type="button" class="btn-primary" style="padding:5px 12px;font-size:12px;" onclick="copyText('https://wa.me/917904449342?text=Hi')">Copy Link</button>
+              </div>
+
+              <label class="field-label">Custom Branded Pre-fill Link</label>
+              <div class="wf-link-box" style="margin-bottom:16px;">
+                <span>https://wa.me/917904449342?text=Hi%2C%20I%20would%20like%20to%20connect%20with%20Reach%20Skyline</span>
+                <button type="button" class="btn-outline" style="padding:5px 12px;font-size:12px;" onclick="copyText('https://wa.me/917904449342?text=Hi%2C%20I%20would%20like%20to%20connect%20with%20Reach%20Skyline')">Copy Link</button>
+              </div>
+
+              <div style="margin-bottom:12px;padding-top:12px;border-top:1px solid var(--border);">
+                <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+                  <input type="checkbox" id="ibWelcomeCheck" checked />
+                  <span>Auto-send welcome greeting when a new customer opens the chat</span>
+                </label>
+              </div>
+
+              <div class="form-grid-2" style="margin-bottom:14px;">
+                <div>
+                  <label class="field-label">Ice Breaker Prompt 1</label>
+                  <input type="text" id="ibPrompt1" class="field-input" maxlength="80" value="Hi, let's connect with Reach Skyline" />
+                </div>
+                <div>
+                  <label class="field-label">Prompt 2 (Optional)</label>
+                  <input type="text" id="ibPrompt2" class="field-input" maxlength="80" placeholder="e.g. I want to book a 1-on-1 discovery call" />
+                </div>
+                <div>
+                  <label class="field-label">Prompt 3 (Optional)</label>
+                  <input type="text" id="ibPrompt3" class="field-input" maxlength="80" placeholder="Optional starter prompt" />
+                </div>
+                <div>
+                  <label class="field-label">Prompt 4 (Optional)</label>
+                  <input type="text" id="ibPrompt4" class="field-input" maxlength="80" placeholder="Optional starter prompt" />
+                </div>
+              </div>
+
+              <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                <button type="button" class="btn-primary" onclick="saveIceBreakers()">Save Ice Breakers Live</button>
+                <button type="button" class="btn-outline" onclick="loadIceBreakers()">Refresh Current</button>
+              </div>
+              <p id="ibStatusMsg" style="font-size:12px;color:var(--primary);font-weight:500;margin-top:10px;"></p>
+            </div>
+
+            <!-- Card 5: Channel Health & Automated Appointment Reminders Cron -->
+            <div class="card-box">
+              <h2 style="font-size:16px;font-weight:700;margin-bottom:10px;">Connected Channel &amp; Automated Reminders</h2>
+              <div class="form-grid-2" style="margin-bottom:14px;">
+                <div>
+                  <div class="summary-label">WhatsApp Number</div>
+                  <div class="summary-val" style="color:var(--primary);">+91 79044 49342 (Live)</div>
+                </div>
+                <div>
+                  <div class="summary-label">Phone Number ID</div>
+                  <div class="summary-val"><?= htmlspecialchars(WA_PHONE_NUMBER_ID) ?></div>
+                </div>
+                <div>
+                  <div class="summary-label">Webhook URL</div>
+                  <div class="summary-val" style="font-size:12px;">https://reachskyline.com/chat-session/whatsapp-webhook.php</div>
+                </div>
+                <div>
+                  <div class="summary-label">Chat Storage &amp; Google Sheet</div>
+                  <div class="summary-val" style="color:var(--primary);">Saved permanently + Syncing live</div>
+                </div>
+              </div>
+
+              <label class="field-label">cPanel Cron Command (Run Every 15 Minutes for Multi-Day Call Reminders)</label>
+              <div class="wf-link-box" style="margin-bottom:10px;">
+                <span>*/15 * * * * curl -s "https://reachskyline.com/chat-session/wa-reminders.php?key=<?= htmlspecialchars(WA_VERIFY_TOKEN) ?>" &gt;/dev/null 2&gt;&amp;1</span>
+                <button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="copyText('curl -s &quot;https://reachskyline.com/chat-session/wa-reminders.php?key=<?= htmlspecialchars(WA_VERIFY_TOKEN) ?>&quot; >/dev/null 2>&1')">Copy</button>
+              </div>
+              <label class="field-label">Meta Utility Template (Category = Utility, Name = <code><?= htmlspecialchars(WA_REMINDER_TEMPLATE_NAME) ?></code>)</label>
+              <div class="wf-link-box">
+                <span>Hi {{1}}, gentle reminder for your 1-on-1 Reach Skyline Discovery Meet on {{2}} at {{3}}. See you in the meet!</span>
+                <button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="copyText('Hi {{1}}, gentle reminder for your 1-on-1 Reach Skyline Discovery Meet on {{2}} at {{3}}. See you in the meet!')">Copy</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -1798,12 +1806,14 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       contacts: 'Contacts & Leads',
       workflows: 'Chatbot Flows',
       editor: 'Flow Builder',
-      entry: 'Entry & Setup',
       admin: 'Admin Settings',
     };
 
     function toggleSidebarCollapse() {
-      document.getElementById('appSidebar').classList.toggle('collapsed');
+      const sb = document.getElementById('appSidebar');
+      const isHidden = sb.classList.toggle('collapsed');
+      const btn = document.getElementById('sbLineToggleBtn');
+      if (btn) btn.title = isHidden ? 'Show Sidebar' : 'Hide Sidebar';
     }
     function openMobileSidebar() {
       document.getElementById('appSidebar').classList.add('mobile-open');
@@ -1818,11 +1828,10 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       document.querySelectorAll('.sb-item').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
       document.querySelectorAll('.view-panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + tabName));
       const mobTitle = document.getElementById('mobileViewTitle');
-      if (mobTitle) mobTitle.textContent = TAB_TITLES[tabName] || 'Reach Skyline';
+      if (mobTitle) mobTitle.textContent = TAB_TITLES[tabName] || 'ReachSkyline Booking';
       closeMobileSidebar();
       if (tabName === 'workflows') fetchWorkflows();
-      if (tabName === 'entry') loadIceBreakers();
-      if (tabName === 'admin') { loadAdminSettings(); loadAlertSettings(); }
+      if (tabName === 'admin') { loadAdminSettings(); loadAlertSettings(); loadIceBreakers(); }
       if (tabName === 'dashboard') renderDashboard();
       if (tabName === 'contacts') renderContactsTable();
     }
@@ -1900,13 +1909,13 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
           bannerEl.style.background = '#fef2f2';
           bannerEl.style.border = '1px solid #fecaca';
           bannerEl.style.color = '#991b1b';
-          bannerEl.innerHTML = `<span>🚨 <strong>1,000 Free Monthly Service Limit Reached (${used.toLocaleString()} / 1,000)!</strong> Additional non-Ad replies cost ~₹0.136/msg. Click-to-WhatsApp Ad (72h) chats remain ₹0 FREE.</span><button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;border-color:#fca5a5;color:#991b1b;" onclick="switchTab('entry')">Manage Alerts</button>`;
+          bannerEl.innerHTML = `<span>🚨 <strong>1,000 Free Monthly Service Limit Reached (${used.toLocaleString()} / 1,000)!</strong> Additional non-Ad replies cost ~₹0.136/msg. Click-to-WhatsApp Ad (72h) chats remain ₹0 FREE.</span><button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;border-color:#fca5a5;color:#991b1b;" onclick="switchTab('admin')">Manage Alerts</button>`;
         } else if (used >= 800) {
           bannerEl.style.display = 'flex';
           bannerEl.style.background = '#fffbeb';
           bannerEl.style.border = '1px solid #fde68a';
           bannerEl.style.color = '#92400e';
-          bannerEl.innerHTML = `<span>⚠️ <strong>Heads Up:</strong> You have used <strong>${used.toLocaleString()} / 1,000 (${pct}%)</strong> free monthly WhatsApp replies (${left} left).</span><button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;border-color:#fcd34d;color:#92400e;" onclick="switchTab('entry')">Alert Settings</button>`;
+          bannerEl.innerHTML = `<span>⚠️ <strong>Heads Up:</strong> You have used <strong>${used.toLocaleString()} / 1,000 (${pct}%)</strong> free monthly WhatsApp replies (${left} left).</span><button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;border-color:#fcd34d;color:#92400e;" onclick="switchTab('admin')">Alert Settings</button>`;
         } else {
           bannerEl.style.display = 'none';
         }
@@ -2604,7 +2613,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
               ${isChoice && opts.length ? `
                 <div style="margin-top:10px;font-size:11.5px;color:var(--primary);font-weight:600;">Per-Option Reply &amp; Skip Logic:</div>
                 ${opts.map((o, oIdx) => `
-                  <div style="display:grid;grid-template-columns:130px 1fr 180px;gap:8px;margin-top:6px;align-items:center;">
+                  <div class="gf-adv-opt-row">
                     <span style="font-size:12px;color:var(--text);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(o.title)}</span>
                     <input type="text" class="field-input" style="background:#fff;padding:6px 9px;font-size:12px;" value="${esc(o.reaction || '')}" placeholder="Bot reaction reply (optional)" onchange="updateOptField(${idx}, ${oIdx}, 'reaction', this.value)" />
                     <select class="field-select" style="background:#fff;padding:6px 8px;font-size:12px;" onchange="updateOptField(${idx}, ${oIdx}, 'next_step', this.value)">${stepJumpOptions(o.next_step || '')}</select>
