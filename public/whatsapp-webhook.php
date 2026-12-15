@@ -1220,7 +1220,7 @@ function saveBookedAppointment($session, $day, $slot, $slotLabel, $workflow, $me
     $phone = preg_replace('/\D/', '', (string)($session['profile']['phone'] ?? ''));
     if ($phone === '') return;
 
-    $list[] = [
+    $newBooking = [
         'booking_id' => 'bk_' . $phone . '_' . time(),
         'phone' => $phone,
         'phone_number_id' => $session['phone_number_id'] ?: WA_PHONE_NUMBER_ID,
@@ -1243,10 +1243,12 @@ function saveBookedAppointment($session, $day, $slot, $slotLabel, $workflow, $me
         'reminded_at' => 0,
         'reminder_mode' => '',
     ];
+    $list[] = $newBooking;
 
     if (count($list) > 500) {
         $list = array_slice($list, -500);
     }
     @file_put_contents($file, json_encode($list, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+    sendAppointmentBookingEmail($newBooking);
 }
 ?>

@@ -18,6 +18,7 @@ function getAlertSettings() {
         'admin_phone' => '',
         'admin_email' => '',
         'pause_at_limit' => false,
+        'notify_on_booking' => true,
     ];
     if (!file_exists(WA_ALERT_SETTINGS_FILE)) {
         return $defaults;
@@ -28,6 +29,7 @@ function getAlertSettings() {
         'admin_phone' => preg_replace('/\D/', '', (string)($data['admin_phone'] ?? '')),
         'admin_email' => trim((string)($data['admin_email'] ?? '')),
         'pause_at_limit' => !empty($data['pause_at_limit']),
+        'notify_on_booking' => !isset($data['notify_on_booking']) || !empty($data['notify_on_booking']),
     ];
 }
 
@@ -40,6 +42,7 @@ function saveAlertSettings($input) {
         'admin_phone' => $phone,
         'admin_email' => trim((string)($input['admin_email'] ?? '')),
         'pause_at_limit' => !empty($input['pause_at_limit']),
+        'notify_on_booking' => !isset($input['notify_on_booking']) || !empty($input['notify_on_booking']),
         'updated_at' => time(),
     ];
     @file_put_contents(WA_ALERT_SETTINGS_FILE, json_encode($clean, JSON_PRETTY_PRINT), LOCK_EX);
@@ -184,5 +187,37 @@ function sendUsageAlertWhatsApp($phoneNumberId, $toPhone, $text) {
     $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
     return ['code' => $code, 'body' => $body];
+}
+
+function sendAppointmentBookingEmail($booking) {
+    $settings = getAlertSettings();
+    if (empty($settings['notify_on_booking'])) return false;
+    $toEmail = trim((string)($settings['admin_email'] ?? ''));
+    if ($toEmail === '' || !filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
+        return false;
+    }
+
+    $name = trim((string)($booking['name'] ?? 'WhatsApp Lead')) ?: 'WhatsApp Lead';
+    $phone = trim((string)($booking['phone'] ?? ''));
+    $industry = trim((string)($booking['industry'] ?? '')) ?: 'Not specified';
+    $wfName = trim((string)($booking['workflow_name'] ?? 'Reach Skyline Qualification Funnel'));
+    $slotLabel = trim((string)($booking['slot_label'] ?? ''));
+    $meetLink = trim((string)($booking['meet_link'] ?? ''));
+
+    $subj = "[New WhatsApp Appointment] {$name} - {$slotLabel}";
+    $lines = [
+        "New 1-on-1 Discovery Appointment Booked via WhatsApp!",
+        "------------------------------------------------------",
+        "Customer Name : {$name}",
+        "WhatsApp/Phone: +{$phone}",
+        "Industry      : {$industry}",
+        "Workflow      : {$wfName}",
+        "Booked Slot   : {$slotLabel}",
+        $meetLink !== '' ? "Google Meet   : {$meetLink}" : "Google Meet   : Check Google Calendar event",
+        "------------------------------------------------------",
+        "View Chat Inbox: https://reachskyline.com/chat-session/wa-inbox.php",
+    ];
+    $headers = "From: Reach Skyline Bot <noreply@reachskyline.com>\r\nContent-Type: text/plain; charset=UTF-8\r\n";
+    return @mail($toEmail, $subj, implode("\n", $lines), $headers);
 }
 ?>

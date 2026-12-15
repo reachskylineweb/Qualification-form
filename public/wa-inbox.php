@@ -1027,7 +1027,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         <button type="button" class="sb-item" data-tab="inbox" onclick="switchTab('inbox')">
           <span class="sb-item-left">
             <span class="sb-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
-            <span class="sb-hide">Team Inbox</span>
+            <span class="sb-hide">Chat Inbox</span>
           </span>
           <span class="tab-pill sb-hide" id="navLeadsCount">0</span>
         </button>
@@ -1093,7 +1093,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 <p class="page-sub">WhatsApp Lead Funnel Overview &amp; Live Activity for <strong>+91 79044 49342</strong></p>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button type="button" class="btn-outline" onclick="switchTab('inbox')">Open Team Inbox</button>
+                <button type="button" class="btn-outline" onclick="switchTab('inbox')">Open Chat Inbox</button>
                 <button type="button" class="btn-primary" onclick="createNewWorkflow()">+ New Chatbot Flow</button>
               </div>
             </div>
@@ -1514,26 +1514,30 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
             </div>
 
             <div class="card-box">
-              <h2 style="font-size:16px;font-weight:700;margin-bottom:6px;">Monthly 1,000 Message Limit Alerts &amp; Safety</h2>
+              <h2 style="font-size:16px;font-weight:700;margin-bottom:6px;">Email Alerts: New Appointments &amp; 1,000 Free Limit</h2>
               <p style="font-size:12.5px;color:var(--muted);margin-bottom:14px;">
-                Get instant alerts at <strong>80% (800)</strong>, <strong>95% (950)</strong>, and <strong>100% (1,000)</strong> free monthly service replies. (Click-to-WhatsApp Ad 72h chats do not reduce this 1,000 count.)
+                Receive instant free email alerts whenever a customer books a 1-on-1 slot AND when free monthly service replies reach <strong>80% (800)</strong>, <strong>95% (950)</strong>, and <strong>100% (1,000)</strong>.
               </p>
               <div class="form-grid-2" style="margin-bottom:12px;">
                 <div>
-                  <label class="field-label">Admin WhatsApp Number (with 91, e.g. 919876543210)</label>
-                  <input type="text" id="alertAdminPhone" class="field-input" placeholder="e.g. 919876543210" />
-                </div>
-                <div>
-                  <label class="field-label">Admin Alert Email (Optional)</label>
+                  <label class="field-label">Admin Alert Email (₹0 Free Forever)</label>
                   <input type="email" id="alertAdminEmail" class="field-input" placeholder="e.g. reachskylineweb187@gmail.com" />
                 </div>
+                <div>
+                  <label class="field-label">Admin WhatsApp Number (Optional, with 91)</label>
+                  <input type="text" id="alertAdminPhone" class="field-input" placeholder="e.g. 919876543210" />
+                </div>
               </div>
+              <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;margin-bottom:8px;">
+                <input type="checkbox" id="alertBookingCheck" checked />
+                <span>Send instant Email notification whenever a customer books an Appointment slot</span>
+              </label>
               <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;margin-bottom:12px;">
                 <input type="checkbox" id="alertPauseCheck" />
                 <span>Auto-pause non-Ad bot replies after 1,000 messages (leave unchecked to continue on Meta billing)</span>
               </label>
               <div style="display:flex;gap:10px;flex-wrap:wrap;">
-                <button type="button" class="btn-primary" onclick="saveAlertSettingsUI()">Save Alert Settings</button>
+                <button type="button" class="btn-primary" onclick="saveAlertSettingsUI()">Save Email &amp; Alert Settings</button>
                 <button type="button" class="btn-outline" onclick="sendTestAlertUI()">Send Test Alert</button>
               </div>
               <p id="alertStatusMsg" style="font-size:12px;color:var(--primary);font-weight:500;margin-top:10px;"></p>
@@ -1606,7 +1610,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
     const TAB_TITLES = {
       dashboard: 'Dashboard',
-      inbox: 'Team Inbox',
+      inbox: 'Chat Inbox',
       contacts: 'Contacts & Leads',
       workflows: 'Chatbot Flows',
       editor: 'Flow Builder',
@@ -2719,6 +2723,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         if (json.ok && json.settings) {
           document.getElementById('alertAdminPhone').value = json.settings.admin_phone || '';
           document.getElementById('alertAdminEmail').value = json.settings.admin_email || '';
+          document.getElementById('alertBookingCheck').checked = json.settings.notify_on_booking !== false;
           document.getElementById('alertPauseCheck').checked = !!json.settings.pause_at_limit;
         }
       } catch {}
@@ -2730,6 +2735,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       const payload = {
         admin_phone: document.getElementById('alertAdminPhone').value.trim(),
         admin_email: document.getElementById('alertAdminEmail').value.trim(),
+        notify_on_booking: document.getElementById('alertBookingCheck').checked,
         pause_at_limit: document.getElementById('alertPauseCheck').checked,
       };
       const res = await fetch('wa-inbox.php?api=save_alert_settings', {
@@ -2739,7 +2745,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       const json = await res.json();
       if (json.ok) {
         document.getElementById('alertAdminPhone').value = json.settings.admin_phone || '';
-        statusEl.textContent = 'Alert settings saved! Notifications will trigger at 800, 950, and 1,000 messages.';
+        statusEl.textContent = 'Saved! Email alerts enabled for new bookings + 800/950/1,000 limit milestones.';
         showToast('Alert settings saved!');
       } else {
         statusEl.textContent = 'Failed to save alert settings.';
@@ -2752,6 +2758,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       const payload = {
         admin_phone: document.getElementById('alertAdminPhone').value.trim(),
         admin_email: document.getElementById('alertAdminEmail').value.trim(),
+        notify_on_booking: document.getElementById('alertBookingCheck').checked,
         pause_at_limit: document.getElementById('alertPauseCheck').checked,
       };
       const res = await fetch('wa-inbox.php?api=test_alert', {
