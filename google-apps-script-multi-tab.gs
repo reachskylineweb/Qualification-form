@@ -156,16 +156,59 @@ function bookCalendarSlot_(data) {
     data.email ? ('Email: ' + data.email) : ''
   ].filter(Boolean).join('\n');
 
-  var opts = { description: desc };
-  if (data.email && String(data.email).indexOf('@') !== -1) {
-    opts.guests = String(data.email);
-    opts.sendInvites = true;
+  var eventId = '';
+  var meetLink = '';
+
+  // Automatically generate a Google Meet link if "Google Calendar API" service is enabled in Apps Script
+  try {
+    if (typeof Calendar !== 'undefined' && Calendar.Events && Calendar.Events.insert) {
+      var eventResource = {
+        summary: title,
+        description: desc,
+        start: { dateTime: slotStart.toISOString(), timeZone: CAL_TIMEZONE },
+        end: { dateTime: slotEnd.toISOString(), timeZone: CAL_TIMEZONE },
+        conferenceData: {
+          createRequest: {
+            requestId: 'rs_' + Date.now() + '_' + Math.floor(Math.random() * 100000),
+            conferenceSolutionKey: { type: 'hangoutsMeet' }
+          }
+        }
+      };
+      if (data.email && String(data.email).indexOf('@') !== -1) {
+        eventResource.attendees = [{ email: String(data.email) }];
+      }
+      var created = Calendar.Events.insert(eventResource, 'primary', { conferenceDataVersion: 1 });
+      eventId = created.id || '';
+      meetLink = created.hangoutLink || '';
+      if (!meetLink && created.conferenceData && created.conferenceData.entryPoints) {
+        for (var ep = 0; ep < created.conferenceData.entryPoints.length; ep++) {
+          if (created.conferenceData.entryPoints[ep].entryPointType === 'video') {
+            meetLink = created.conferenceData.entryPoints[ep].uri || '';
+            break;
+          }
+        }
+      }
+    }
+  } catch (calApiErr) {
+    eventId = '';
+    meetLink = '';
   }
 
-  var ev = cal.createEvent(title, slotStart, slotEnd, opts);
+  // Fallback to standard CalendarApp if Advanced Calendar API is not yet toggled on
+  if (!eventId) {
+    var opts = { description: desc };
+    if (data.email && String(data.email).indexOf('@') !== -1) {
+      opts.guests = String(data.email);
+      opts.sendInvites = true;
+    }
+    var ev = cal.createEvent(title, slotStart, slotEnd, opts);
+    eventId = ev.getId();
+  }
+
   return {
     ok: true,
-    eventId: ev.getId(),
+    eventId: eventId,
+    meetLink: meetLink,
     slotLabel: Utilities.formatDate(slotStart, CAL_TIMEZONE, 'EEE, dd MMM • hh:mm a') + ' IST'
   };
 }

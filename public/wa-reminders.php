@@ -108,6 +108,7 @@ foreach ($bookings as $idx => &$b) {
     $firstName = explode(' ', trim((string)($b['name'] ?? 'there')))[0] ?: 'there';
     $slotDate = (string)($b['slot_date'] ?? date('D, d M Y', $slotTs));
     $slotTime = (string)($b['slot_time'] ?? date('h:i A', $slotTs) . ' IST');
+    $meetLink = trim((string)($b['meet_link'] ?? ''));
     $phoneNumberId = $b['phone_number_id'] ?: WA_PHONE_NUMBER_ID;
 
     $sendMode = '';
@@ -116,13 +117,15 @@ foreach ($bookings as $idx => &$b) {
 
     if ($withinFreeWindow) {
         $sendMode = $isAdLead ? 'service_ad_72h_window' : 'service_24h_window';
-        $logMsgText = "⏰ *Meeting Reminder!*\n\nHi {$firstName}, looking forward to our *Reach Skyline 1-on-1 Discovery Meet*!\n\n📅 *Date:* {$slotDate}\n🕐 *Time:* {$slotTime}\n\nSee you soon on the meet! 🚀";
+        $logMsgText = "⏰ *Meeting Reminder!*\n\nHi {$firstName}, looking forward to our *Reach Skyline 1-on-1 Discovery Meet*!\n\n📅 *Date:* {$slotDate}\n🕐 *Time:* {$slotTime}"
+            . ($meetLink !== '' ? "\n🎥 *Google Meet:* {$meetLink}" : '')
+            . "\n\nSee you soon on the meet! 🚀";
         $apiRes = sendReminderMetaApi($phoneNumberId, [
             'messaging_product' => 'whatsapp',
             'recipient_type' => 'individual',
             'to' => $phone,
             'type' => 'text',
-            'text' => ['preview_url' => false, 'body' => $logMsgText],
+            'text' => ['preview_url' => ($meetLink !== ''), 'body' => $logMsgText],
         ]);
     } else {
         $sendMode = 'utility_template';

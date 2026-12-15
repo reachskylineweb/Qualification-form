@@ -339,8 +339,12 @@ if ($stepType === 'text') {
     }
 
     $savedValue = $bookRes['slotLabel'] ?: ($activeDay['displayDate'] . ' • ' . $matchedSlot['label'] . ' IST');
+    $meetLink = trim((string)($bookRes['meetLink'] ?? ''));
     saveAnswerToSession($session, $saveTo, $savedValue);
     $session['qualification']['appointment_booked_link_clicked'] = 'Booked In-Chat (Google Calendar)';
+    if ($meetLink !== '') {
+        $session['qualification']['meet_link'] = $meetLink;
+    }
     unset($session['cal_selected_date'], $session['cal_days']);
     $reaction = renderTemplateText($stepObj['reaction'] ?? '', $session, $savedValue);
     $overrideNextId = trim((string)($stepObj['next_step'] ?? ''));
@@ -435,6 +439,7 @@ function renderTemplateText($text, $session, $lastAnswer = '') {
     $company = trim((string)($session['profile']['businessName'] ?? '')) ?: 'your business';
     $role = trim((string)($session['profile']['designation'] ?? '')) ?: 'your role';
     $phone = trim((string)($session['profile']['phone'] ?? ''));
+    $meetLink = trim((string)($session['qualification']['meet_link'] ?? ''));
 
     $replacements = [
         '{first_name}'  => $firstName,
@@ -443,6 +448,7 @@ function renderTemplateText($text, $session, $lastAnswer = '') {
         '{role}'        => $role,
         '{phone}'       => $phone,
         '{last_answer}' => $lastAnswer,
+        '{meet_link}'   => $meetLink,
     ];
     return strtr((string)$text, $replacements);
 }
@@ -554,6 +560,10 @@ function sendWorkflowStep($phoneNumberId, $to, $stepObj, &$session, $reaction = 
 
 function sendCompletionStep($phoneNumberId, $to, $stepObj, $session, $reaction = '') {
     $rawBody = renderTemplateText($stepObj['message'] ?? '', $session);
+    $meetLink = trim((string)($session['qualification']['meet_link'] ?? ''));
+    if ($meetLink !== '' && strpos($rawBody, $meetLink) === false) {
+        $rawBody .= "\n\n🎥 *Google Meet Link:*\n{$meetLink}";
+    }
     $body = trim($reaction) !== '' ? (trim($reaction) . "\n\n" . $rawBody) : $rawBody;
 
     if (!empty($stepObj['include_social'])) {
@@ -618,13 +628,14 @@ function saveAnswerToSession(&$session, $saveTo, $value) {
 // ==================== META WHATSAPP CLOUD API CALLERS ====================
 
 function sendWhatsAppText($phoneNumberId, $to, $text) {
+    $hasMeetUrl = (strpos((string)$text, 'meet.google.com') !== false);
     $res = callMetaGraphApi($phoneNumberId, [
         'messaging_product' => 'whatsapp',
         'recipient_type' => 'individual',
         'to' => $to,
         'type' => 'text',
         'text' => [
-            'preview_url' => false,
+            'preview_url' => $hasMeetUrl,
             'body' => $text,
         ],
     ]);
@@ -1179,18 +1190,19 @@ function bookCalendarSlotOnGoogle($session, $day, $slot, $workflow) {
         if (!empty($parsed['ok'])) {
             saveLocalBookedSlot($slot['id'] ?? '');
             $finalLbl = $parsed['slotLabel'] ?: (($day['displayDate'] ?? '') . ' • ' . ($slot['label'] ?? '') . ' IST');
-            saveBookedAppointment($session, $day, $slot, $finalLbl, $workflow);
-            return ['ok' => true, 'slotLabel' => $finalLbl];
+            $meetLink = trim((string)($parsed['meetLink'] ?? ''));
+            saveBookedAppointment($session, $day, $slot, $finalLbl, $workflow, $meetLink);
+            return ['ok' => true, 'slotLabel' => $finalLbl, 'meetLink' => $meetLink];
         }
     }
 
     saveLocalBookedSlot($slot['id'] ?? '');
     $fallbackLbl = ($day['displayDate'] ?? '') . ' • ' . ($slot['label'] ?? '') . ' IST';
-    saveBookedAppointment($session, $day, $slot, $fallbackLbl, $workflow);
-    return ['ok' => true, 'slotLabel' => $fallbackLbl];
+    saveBookedAppointment($session, $day, $slot, $fallbackLbl, $workflow, '');
+    return ['ok' => true, 'slotLabel' => $fallbackLbl, 'meetLink' => ''];
 }
 
-function saveBookedAppointment($session, $day, $slot, $slotLabel, $workflow) {
+function saveBookedAppointment($session, $day, $slot, $slotLabel, $workflow, $meetLink = '') {
     $file = SESSIONS_DIR . '/bookings.json';
     $list = [];
     if (file_exists($file)) {
@@ -1219,6 +1231,7 @@ function saveBookedAppointment($session, $day, $slot, $slotLabel, $workflow) {
         'slot_date' => $day['displayDate'] ?? date('D, d M Y', $slotTs),
         'slot_time' => ($slot['label'] ?? date('h:i A', $slotTs)) . ' IST',
         'slot_ts' => $slotTs,
+        'meet_link' => $meetLink,
         'booked_at' => time(),
         'last_user_msg_at' => (int)($session['last_user_msg_at'] ?? time()),
         'is_ad_lead' => !empty($session['ad_source_id']),
