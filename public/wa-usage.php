@@ -21,6 +21,10 @@ function getBrandSettings() {
         'sender_email' => 'booking@reachskyline.com',
         'logo_file' => '',
         'password_hash' => '',
+        'smtp_host' => '',
+        'smtp_port' => 465,
+        'smtp_user' => '',
+        'smtp_pass' => '',
     ];
     if (!file_exists(WA_BRAND_SETTINGS_FILE)) {
         return $defaults;
@@ -33,15 +37,25 @@ function getBrandSettings() {
         'sender_email' => trim((string)($data['sender_email'] ?? '')) ?: 'booking@reachskyline.com',
         'logo_file' => basename((string)($data['logo_file'] ?? '')),
         'password_hash' => (string)($data['password_hash'] ?? ''),
+        'smtp_host' => trim((string)($data['smtp_host'] ?? '')),
+        'smtp_port' => (int)($data['smtp_port'] ?? 465) ?: 465,
+        'smtp_user' => trim((string)($data['smtp_user'] ?? '')),
+        'smtp_pass' => (string)($data['smtp_pass'] ?? ''),
     ];
 }
 
 function saveBrandSettings($patch) {
     $current = getBrandSettings();
-    foreach (['app_name', 'sender_name', 'sender_email', 'logo_file', 'password_hash'] as $k) {
+    foreach (['app_name', 'sender_name', 'sender_email', 'logo_file', 'password_hash', 'smtp_host', 'smtp_user'] as $k) {
         if (array_key_exists($k, $patch)) {
             $current[$k] = $k === 'logo_file' ? basename((string)$patch[$k]) : trim((string)$patch[$k]);
         }
+    }
+    if (array_key_exists('smtp_port', $patch)) {
+        $current['smtp_port'] = max(25, (int)$patch['smtp_port']);
+    }
+    if (array_key_exists('smtp_pass', $patch) && trim((string)$patch['smtp_pass']) !== '') {
+        $current['smtp_pass'] = (string)$patch['smtp_pass'];
     }
     if ($current['app_name'] === '') $current['app_name'] = 'ReachSkyline Booking';
     if ($current['sender_name'] === '') $current['sender_name'] = $current['app_name'];
@@ -234,23 +248,119 @@ function dispatchUsageLimitAlert($milestone, $usage, $phoneNumberId = WA_PHONE_N
             </div>
           </div>";
         $mailOk = sendBrandedHtmlEmail($settings['admin_email'], $subj, $html);
-        $results[] = $mailOk ? 'Email sent' : 'Email failed';
+        $errDetail = !empty($GLOBALS['WA_LAST_MAIL_ERROR']) ? (' (' . $GLOBALS['WA_LAST_MAIL_ERROR'] . ')') : '';
+        $results[] = $mailOk ? 'Email sent' : ('Email failed' . $errDetail);
     }
 
     return !empty($results) ? implode(' | ', $results) : 'Dashboard banner active (no admin phone/email set)';
 }
 
 function sendBrandedHtmlEmail($toEmail, $subject, $htmlBody) {
+    $GLOBALS['WA_LAST_MAIL_ERROR'] = '';
     $brand = getBrandSettings();
     $fromName = str_replace(["\r", "\n"], '', $brand['sender_name'] ?: 'ReachSkyline Booking');
     $fromEmail = str_replace(["\r", "\n"], '', $brand['sender_email'] ?: 'booking@reachskyline.com');
     $encodedFromName = '=?UTF-8?B?' . base64_encode($fromName) . '?=';
+    $encodedSubject = '=?UTF-8?B?' . base64_encode((string)$subject) . '?=';
+
+    // 1. Use authenticated SMTP if configured (100% Gmail/cPanel Inbox delivery)
+    if (!empty($brand['smtp_host']) && !empty($brand['smtp_user']) && !empty($brand['smtp_pass'])) {
+        $smtpErr = '';
+        if (sendViaSmtpSocket($brand['smtp_host'], (int)$brand['smtp_port'], $brand['smtp_user'], $brand['smtp_pass'], $fromName, $fromEmail, $toEmail, $encodedSubject, $htmlBody, $smtpErr)) {
+            return true;
+        }
+        $GLOBALS['WA_LAST_MAIL_ERROR'] = 'SMTP: ' . $smtpErr;
+    }
+
+    // 2. Clean PHP mail() WITHOUT -f (Exim on cPanel drops -f when domain mailbox isn't created yet)
     $headers = "MIME-Version: 1.0\r\n"
         . "Content-Type: text/html; charset=UTF-8\r\n"
         . "From: {$encodedFromName} <{$fromEmail}>\r\n"
         . "Reply-To: {$encodedFromName} <{$fromEmail}>\r\n"
         . "X-Mailer: ReachSkyline-Booking\r\n";
-    return @mail($toEmail, $subject, $htmlBody, $headers, "-f{$fromEmail}");
+
+    if (@mail($toEmail, $encodedSubject, $htmlBody, $headers)) {
+        return true;
+    }
+
+    // 3. Fallback using LF headers + server default From if strict sendmail rejects CRLF
+    $lfHeaders = str_replace("\r\n", "\n", $headers);
+    if (@mail($toEmail, $encodedSubject, $htmlBody, $lfHeaders)) {
+        return true;
+    }
+
+    $lastErr = error_get_last();
+    if ($GLOBALS['WA_LAST_MAIL_ERROR'] === '' && !empty($lastErr['message'])) {
+        $GLOBALS['WA_LAST_MAIL_ERROR'] = $lastErr['message'];
+    }
+    return false;
+}
+
+function sendViaSmtpSocket($host, $port, $user, $pass, $fromName, $fromEmail, $toEmail, $encodedSubject, $htmlBody, &$errOut) {
+    $proto = ($port === 465) ? 'ssl://' : 'tcp://';
+    $ctx = stream_context_create(['ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
+    $fp = @stream_socket_client($proto . $host . ':' . $port, $errno, $errstr, 8, STREAM_CLIENT_CONNECT, $ctx);
+    if (!$fp) {
+        $errOut = "Connect failed ({$errno}): {$errstr}";
+        return false;
+    }
+    stream_set_timeout($fp, 8);
+
+    $readResp = function () use ($fp) {
+        $out = '';
+        while (($line = fgets($fp, 515)) !== false) {
+            $out .= $line;
+            if (isset($line[3]) && $line[3] === ' ') break;
+        }
+        return $out;
+    };
+    $sendCmd = function ($cmd, $expect) use ($fp, $readResp, &$errOut) {
+        fwrite($fp, $cmd . "\r\n");
+        $resp = $readResp();
+        if (strpos($resp, (string)$expect) !== 0) {
+            $errOut = trim($resp) ?: "Unexpected reply to {$cmd}";
+            return false;
+        }
+        return true;
+    };
+
+    $greet = $readResp();
+    if (strpos($greet, '220') !== 0) { $errOut = trim($greet); fclose($fp); return false; }
+    if (!$sendCmd('EHLO ' . ($_SERVER['HTTP_HOST'] ?? 'reachskyline.com'), '250')) { fclose($fp); return false; }
+
+    if ($port === 587) {
+        if (!$sendCmd('STARTTLS', '220')) { fclose($fp); return false; }
+        if (!@stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT)) {
+            $errOut = 'STARTTLS failed';
+            fclose($fp);
+            return false;
+        }
+        if (!$sendCmd('EHLO ' . ($_SERVER['HTTP_HOST'] ?? 'reachskyline.com'), '250')) { fclose($fp); return false; }
+    }
+
+    if (!$sendCmd('AUTH LOGIN', '334')) { fclose($fp); return false; }
+    if (!$sendCmd(base64_encode($user), '334')) { fclose($fp); return false; }
+    if (!$sendCmd(base64_encode($pass), '235')) { fclose($fp); return false; }
+
+    $envelopeFrom = filter_var($user, FILTER_VALIDATE_EMAIL) ? $user : $fromEmail;
+    if (!$sendCmd("MAIL FROM:<{$envelopeFrom}>", '250')) { fclose($fp); return false; }
+    if (!$sendCmd("RCPT TO:<{$toEmail}>", '250')) { fclose($fp); return false; }
+    if (!$sendCmd('DATA', '354')) { fclose($fp); return false; }
+
+    $encodedFrom = '=?UTF-8?B?' . base64_encode($fromName) . '?=';
+    $msg = "Date: " . date('r') . "\r\n"
+        . "To: <{$toEmail}>\r\n"
+        . "From: {$encodedFrom} <{$envelopeFrom}>\r\n"
+        . "Reply-To: {$encodedFrom} <{$fromEmail}>\r\n"
+        . "Subject: {$encodedSubject}\r\n"
+        . "MIME-Version: 1.0\r\n"
+        . "Content-Type: text/html; charset=UTF-8\r\n\r\n"
+        . str_replace("\r\n.", "\r\n..", $htmlBody) . "\r\n.";
+
+    if (!$sendCmd($msg, '250')) { fclose($fp); return false; }
+    fwrite($fp, "QUIT\r\n");
+    fclose($fp);
+    return true;
 }
 
 function sendTestAlertsNow($phoneNumberId = WA_PHONE_NUMBER_ID) {
@@ -288,7 +398,8 @@ function sendTestAlertsNow($phoneNumberId = WA_PHONE_NUMBER_ID) {
             </div>
           </div>";
         $mailOk = sendBrandedHtmlEmail($settings['admin_email'], $subj, $html);
-        $results[] = $mailOk ? 'Email sent' : 'Email failed';
+        $errDetail = !empty($GLOBALS['WA_LAST_MAIL_ERROR']) ? (' (' . $GLOBALS['WA_LAST_MAIL_ERROR'] . ')') : '';
+        $results[] = $mailOk ? 'Email sent' : ('Email failed' . $errDetail);
     }
 
     return !empty($results) ? implode(' | ', $results) : 'Add an Admin Email or WhatsApp number first.';

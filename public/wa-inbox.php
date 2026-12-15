@@ -566,7 +566,8 @@ if (isset($_GET['api'])) {
     // --- 12. ADMIN BRANDING, LOGO & PASSWORD MANAGEMENT ---
     if ($apiAction === 'admin_settings') {
         $b = getBrandSettings();
-        unset($b['password_hash']);
+        $b['smtp_pass_set'] = !empty($b['smtp_pass']);
+        unset($b['password_hash'], $b['smtp_pass']);
         echo json_encode([
             'ok' => true,
             'brand' => $b,
@@ -582,6 +583,12 @@ if (isset($_GET['api'])) {
             'sender_name' => trim((string)($_POST['sender_name'] ?? 'ReachSkyline Booking')),
             'sender_email' => trim((string)($_POST['sender_email'] ?? 'booking@reachskyline.com')),
         ];
+        if (isset($_POST['smtp_host'])) $patch['smtp_host'] = trim((string)$_POST['smtp_host']);
+        if (isset($_POST['smtp_port'])) $patch['smtp_port'] = (int)$_POST['smtp_port'];
+        if (isset($_POST['smtp_user'])) $patch['smtp_user'] = trim((string)$_POST['smtp_user']);
+        if (isset($_POST['smtp_pass']) && trim((string)$_POST['smtp_pass']) !== '') {
+            $patch['smtp_pass'] = (string)$_POST['smtp_pass'];
+        }
 
         if (!empty($_POST['reset_logo'])) {
             $curBrand = getBrandSettings();
@@ -612,7 +619,8 @@ if (isset($_GET['api'])) {
         }
 
         $saved = saveBrandSettings($patch);
-        unset($saved['password_hash']);
+        $saved['smtp_pass_set'] = !empty($saved['smtp_pass']);
+        unset($saved['password_hash'], $saved['smtp_pass']);
         echo json_encode(['ok' => true, 'brand' => $saved, 'logo_url' => getBrandLogoUrlPath()]);
         exit;
     }
@@ -1620,6 +1628,31 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 <input type="checkbox" id="alertPauseCheck" />
                 <span>Auto-pause non-Ad bot replies after 1,000 messages (leave unchecked to continue on Meta billing)</span>
               </label>
+              <div style="margin-bottom:12px;">
+                <button type="button" class="gf-add-opt" style="font-size:12px;color:var(--muted);" onclick="const el=document.getElementById('smtpAdvBox');el.style.display=el.style.display==='none'?'block':'none';">
+                  Optional: SMTP Mail Server (Recommended for Gmail App Password / cPanel Email)
+                </button>
+                <div id="smtpAdvBox" style="display:none;margin-top:8px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);">
+                  <div class="form-grid-2">
+                    <div>
+                      <label class="field-label">SMTP Host (e.g. smtp.gmail.com or mail.reachskyline.com)</label>
+                      <input type="text" id="smtpHostInput" class="field-input" style="background:#fff;" placeholder="smtp.gmail.com" />
+                    </div>
+                    <div>
+                      <label class="field-label">SMTP Port (465 SSL or 587 TLS)</label>
+                      <input type="number" id="smtpPortInput" class="field-input" style="background:#fff;" value="465" />
+                    </div>
+                    <div>
+                      <label class="field-label">SMTP Email / Username</label>
+                      <input type="text" id="smtpUserInput" class="field-input" style="background:#fff;" placeholder="your@gmail.com or booking@reachskyline.com" />
+                    </div>
+                    <div>
+                      <label class="field-label">SMTP Password / Gmail App Password</label>
+                      <input type="password" id="smtpPassInput" class="field-input" style="background:#fff;" placeholder="Leave blank to keep saved" />
+                    </div>
+                  </div>
+                </div>
+              </div>
               <div style="display:flex;gap:10px;flex-wrap:wrap;">
                 <button type="button" class="btn-primary" onclick="saveAlertSettingsUI()">Save Email &amp; Alert Settings</button>
                 <button type="button" class="btn-outline" onclick="sendTestAlertUI()">Send Test Alert</button>
@@ -2926,7 +2959,18 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
     window.saveAlertSettingsUI = async () => {
       const statusEl = document.getElementById('alertStatusMsg');
-      statusEl.textContent = 'Saving alert settings...';
+      statusEl.textContent = 'Saving alert & SMTP settings...';
+      const fd = new FormData();
+      fd.append('app_name', document.getElementById('brandAppName').value.trim());
+      fd.append('sender_name', document.getElementById('brandSenderName').value.trim());
+      fd.append('sender_email', document.getElementById('brandSenderEmail').value.trim());
+      fd.append('smtp_host', document.getElementById('smtpHostInput').value.trim());
+      fd.append('smtp_port', document.getElementById('smtpPortInput').value.trim() || '465');
+      fd.append('smtp_user', document.getElementById('smtpUserInput').value.trim());
+      const sp = document.getElementById('smtpPassInput').value;
+      if (sp) fd.append('smtp_pass', sp);
+      await fetch('wa-inbox.php?api=save_branding', { method: 'POST', body: fd });
+
       const payload = {
         admin_phone: document.getElementById('alertAdminPhone').value.trim(),
         admin_email: document.getElementById('alertAdminEmail').value.trim(),
@@ -2940,6 +2984,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       const json = await res.json();
       if (json.ok) {
         document.getElementById('alertAdminPhone').value = json.settings.admin_phone || '';
+        document.getElementById('smtpPassInput').value = '';
         statusEl.textContent = 'Saved! Email alerts enabled for new bookings + 800/950/1,000 limit milestones.';
         showToast('Alert settings saved!');
       } else {
@@ -2950,6 +2995,17 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     window.sendTestAlertUI = async () => {
       const statusEl = document.getElementById('alertStatusMsg');
       statusEl.textContent = 'Sending test alert...';
+      const fd = new FormData();
+      fd.append('app_name', document.getElementById('brandAppName').value.trim());
+      fd.append('sender_name', document.getElementById('brandSenderName').value.trim());
+      fd.append('sender_email', document.getElementById('brandSenderEmail').value.trim());
+      fd.append('smtp_host', document.getElementById('smtpHostInput').value.trim());
+      fd.append('smtp_port', document.getElementById('smtpPortInput').value.trim() || '465');
+      fd.append('smtp_user', document.getElementById('smtpUserInput').value.trim());
+      const sp = document.getElementById('smtpPassInput').value;
+      if (sp) fd.append('smtp_pass', sp);
+      await fetch('wa-inbox.php?api=save_branding', { method: 'POST', body: fd });
+
       const payload = {
         admin_phone: document.getElementById('alertAdminPhone').value.trim(),
         admin_email: document.getElementById('alertAdminEmail').value.trim(),
@@ -2973,6 +3029,15 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
           document.getElementById('brandAppName').value = json.brand.app_name || 'ReachSkyline Booking';
           document.getElementById('brandSenderName').value = json.brand.sender_name || 'ReachSkyline Booking';
           document.getElementById('brandSenderEmail').value = json.brand.sender_email || 'booking@reachskyline.com';
+          document.getElementById('smtpHostInput').value = json.brand.smtp_host || '';
+          document.getElementById('smtpPortInput').value = json.brand.smtp_port || 465;
+          document.getElementById('smtpUserInput').value = json.brand.smtp_user || '';
+          if (json.brand.smtp_pass_set) {
+            document.getElementById('smtpPassInput').placeholder = 'Saved (enter new password to change)';
+          }
+          if (json.brand.smtp_host) {
+            document.getElementById('smtpAdvBox').style.display = 'block';
+          }
           if (json.logo_url) {
             document.getElementById('adminLogoPreview').src = json.logo_url;
           }
