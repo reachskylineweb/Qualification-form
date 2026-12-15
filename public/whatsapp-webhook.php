@@ -195,7 +195,7 @@ if ($session['step'] === 'start') {
     if (($firstStep['type'] ?? '') === 'complete') {
         $session['step'] = 'completed';
         saveSession($sessionFile, $session);
-        sendCompletionStep($activePhoneNumberId, $fromPhone, $firstStep, $session, '');
+        sendCompletionStep($activePhoneNumberId, $fromPhone, $firstStep, $session, '', $userText);
         syncToGoogleSheet($session, 'COMPLETED', "WhatsApp [{$workflow['name']}]: Completed", $workflow);
     } else {
         $session['step'] = $firstStep['id'];
@@ -411,7 +411,7 @@ if (!$nextStepObj || ($nextStepObj['type'] ?? '') === 'complete') {
     $session['step'] = 'completed';
     saveSession($sessionFile, $session);
     if ($nextStepObj) {
-        sendCompletionStep($activePhoneNumberId, $fromPhone, $nextStepObj, $session, $reaction);
+        sendCompletionStep($activePhoneNumberId, $fromPhone, $nextStepObj, $session, $reaction, $savedValue);
     } elseif ($reaction !== '') {
         sendWhatsAppText($activePhoneNumberId, $fromPhone, $reaction);
     }
@@ -558,8 +558,11 @@ function sendWorkflowStep($phoneNumberId, $to, $stepObj, &$session, $reaction = 
     }
 }
 
-function sendCompletionStep($phoneNumberId, $to, $stepObj, $session, $reaction = '') {
-    $rawBody = renderTemplateText($stepObj['message'] ?? '', $session);
+function sendCompletionStep($phoneNumberId, $to, $stepObj, $session, $reaction = '', $lastAnswer = '') {
+    if ($lastAnswer === '' && !empty($session['qualification']['appointment_slot'])) {
+        $lastAnswer = (string)$session['qualification']['appointment_slot'];
+    }
+    $rawBody = renderTemplateText($stepObj['message'] ?? '', $session, $lastAnswer);
     $meetLink = trim((string)($session['qualification']['meet_link'] ?? ''));
     if ($meetLink !== '' && strpos($rawBody, $meetLink) === false) {
         $rawBody .= "\n\n🎥 *Google Meet Link:*\n{$meetLink}";
