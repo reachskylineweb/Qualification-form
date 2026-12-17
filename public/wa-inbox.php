@@ -830,15 +830,26 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     .login-card h1 { font-size: 20px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
     .login-card p { font-size: 13px; color: var(--muted); margin-bottom: 22px; line-height: 1.5; }
     .login-card input {
-      width: 100%; padding: 11px 14px; border-radius: 10px; background: var(--surface);
-      border: 1px solid var(--border-strong); color: var(--text); font-size: 14px; margin-bottom: 12px; outline: none;
+      width: 100%; padding: 11px 42px 11px 14px; border-radius: 10px; background: var(--surface);
+      border: 1px solid var(--border-strong); color: var(--text); font-size: 14px; margin-bottom: 0; outline: none;
     }
     .login-card input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.12); }
-    .login-card button {
+    .login-card button[type="submit"] {
       width: 100%; padding: 11px; border: none; border-radius: 10px; background: var(--primary);
       color: #fff; font-weight: 600; font-size: 14px; cursor: pointer; transition: 0.15s;
     }
-    .login-card button:hover { background: var(--primary-hover); }
+    .login-card button[type="submit"]:hover { background: var(--primary-hover); }
+    .pwd-field-wrap { position: relative; width: 100%; }
+    .login-card .pwd-field-wrap { margin-bottom: 12px; }
+    .pwd-field-wrap input { padding-right: 42px !important; }
+    .pwd-eye-btn {
+      position: absolute; top: 50%; right: 10px; transform: translateY(-50%);
+      width: 28px; height: 28px; border: none; background: transparent;
+      color: var(--muted); border-radius: 6px; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; transition: color 0.15s, background 0.15s;
+    }
+    .pwd-eye-btn:hover { color: var(--text); background: var(--surface-2); }
     .err { color: var(--danger); font-size: 12.5px; margin-bottom: 10px; font-weight: 500; }
 
     /* AskEva-Style App Shell & Clean White Sidebar */
@@ -1194,10 +1205,28 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       <?php if ($loginError): ?>
         <div class="err"><?= htmlspecialchars($loginError) ?></div>
       <?php endif; ?>
-      <input type="password" name="inbox_password" placeholder="Enter Studio Password" autofocus required />
+      <div class="pwd-field-wrap">
+        <input type="password" id="loginPwdInput" name="inbox_password" placeholder="Enter Studio Password" autofocus required />
+        <button type="button" class="pwd-eye-btn" onclick="togglePwdEye(this)" aria-label="Show password" title="Show password">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
       <button type="submit">Sign In to Dashboard</button>
     </form>
   </div>
+  <script>
+    function togglePwdEye(btn) {
+      const inp = btn.parentElement.querySelector('input');
+      if (!inp) return;
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      btn.setAttribute('title', show ? 'Hide password' : 'Show password');
+      btn.innerHTML = show
+        ? '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>'
+        : '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+    }
+  </script>
 <?php else: ?>
   <div class="sb-backdrop" id="sbBackdrop" onclick="closeMobileSidebar()"></div>
   <div class="studio-shell">
@@ -1707,7 +1736,12 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                     </div>
                     <div>
                       <label class="field-label">SMTP Password / Gmail App Password</label>
-                      <input type="password" id="smtpPassInput" class="field-input" style="background:#fff;" placeholder="Leave blank to keep saved" />
+                      <div class="pwd-field-wrap">
+                        <input type="password" id="smtpPassInput" class="field-input" style="background:#fff;" placeholder="Leave blank to keep saved" />
+                        <button type="button" class="pwd-eye-btn" onclick="togglePwdEye(this)" aria-label="Show password" title="Show password">
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1728,15 +1762,30 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
               <div class="form-grid-2" style="margin-bottom:12px;">
                 <div style="grid-column:1 / -1;">
                   <label class="field-label">Current Password</label>
-                  <input type="password" id="pwdCurrentInput" class="field-input" placeholder="Enter current password" />
+                  <div class="pwd-field-wrap">
+                    <input type="password" id="pwdCurrentInput" class="field-input" placeholder="Enter current password" />
+                    <button type="button" class="pwd-eye-btn" onclick="togglePwdEye(this)" aria-label="Show password" title="Show password">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label class="field-label">New Password (min 6 chars)</label>
-                  <input type="password" id="pwdNewInput" class="field-input" placeholder="Enter new password" />
+                  <div class="pwd-field-wrap">
+                    <input type="password" id="pwdNewInput" class="field-input" placeholder="Enter new password" />
+                    <button type="button" class="pwd-eye-btn" onclick="togglePwdEye(this)" aria-label="Show password" title="Show password">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label class="field-label">Confirm New Password</label>
-                  <input type="password" id="pwdConfirmInput" class="field-input" placeholder="Re-enter new password" />
+                  <div class="pwd-field-wrap">
+                    <input type="password" id="pwdConfirmInput" class="field-input" placeholder="Re-enter new password" />
+                    <button type="button" class="pwd-eye-btn" onclick="togglePwdEye(this)" aria-label="Show password" title="Show password">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
+                  </div>
                 </div>
               </div>
               <button type="button" class="btn-primary" onclick="changePasswordUI()">Update Login Password</button>
@@ -3319,6 +3368,18 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       } catch {
         if (statusEl) { statusEl.style.color = '#b91c1c'; statusEl.textContent = 'Network error clearing chats.'; }
       }
+    };
+
+    window.togglePwdEye = (btn) => {
+      const inp = btn.parentElement.querySelector('input');
+      if (!inp) return;
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      btn.setAttribute('title', show ? 'Hide password' : 'Show password');
+      btn.innerHTML = show
+        ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>'
+        : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
     };
 
     // Initial Load + Live Polling
