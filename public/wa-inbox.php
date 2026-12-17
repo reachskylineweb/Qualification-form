@@ -588,6 +588,40 @@ if (isset($_GET['api'])) {
         exit;
     }
 
+    // --- 11c. CLEAR ALL STORED CHATS & TEST BOOKINGS (PRESERVES WORKFLOWS & SETTINGS) ---
+    if ($apiAction === 'clear_all_chats' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $resetUsage = !empty($input['reset_usage']);
+
+        $deletedChats = 0;
+        $chatFiles = glob(SESSIONS_DIR . '/[0-9]*.json') ?: [];
+        foreach ($chatFiles as $cf) {
+            if (@unlink($cf)) {
+                $deletedChats++;
+            }
+        }
+
+        foreach (['bookings.json', 'booked_slots.json', 'webhook_debug.log', 'reminder_cron_status.json'] as $metaFile) {
+            $path = SESSIONS_DIR . '/' . $metaFile;
+            if (file_exists($path)) {
+                @unlink($path);
+            }
+        }
+
+        if ($resetUsage) {
+            foreach ((glob(SESSIONS_DIR . '/usage_*.json') ?: []) as $uf) {
+                @unlink($uf);
+            }
+        }
+
+        echo json_encode([
+            'ok' => true,
+            'deleted_chats' => $deletedChats,
+            'reset_usage' => $resetUsage,
+        ]);
+        exit;
+    }
+
     // --- 12. ADMIN BRANDING, LOGO & PASSWORD MANAGEMENT ---
     if ($apiAction === 'admin_settings') {
         $b = getBrandSettings();
@@ -1810,6 +1844,20 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 <span>Hi {{1}}, gentle reminder for your 1-on-1 Reach Skyline Discovery Meet on {{2}} at {{3}}. See you in the meet!</span>
                 <button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="copyText('Hi {{1}}, gentle reminder for your 1-on-1 Reach Skyline Discovery Meet on {{2}} at {{3}}. See you in the meet!')">Copy</button>
               </div>
+            </div>
+
+            <!-- Card 6: Reset Test Chats & Bookings -->
+            <div class="card-box" style="border-color:#fecaca;">
+              <h2 style="font-size:16px;font-weight:700;color:#b91c1c;margin-bottom:6px;">Reset Stored Chats &amp; Test Bookings</h2>
+              <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px;">
+                Delete all old test customer chats, booked calendar slots, and reminder history from the server database so you can start completely fresh on live. Your Chatbot Flows, Branding, Password, and Email Settings stay untouched.
+              </p>
+              <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;margin-bottom:12px;">
+                <input type="checkbox" id="clearUsageCheck" />
+                <span>Also reset this month's message counter back to 0 / 1,000</span>
+              </label>
+              <button type="button" class="btn-danger" style="padding:9px 16px;font-size:13px;font-weight:600;border-radius:10px;cursor:pointer;" onclick="clearAllChatsUI()">Clear All Stored Chats &amp; Bookings</button>
+              <p id="clearChatsStatusMsg" style="font-size:12px;color:#b91c1c;font-weight:500;margin-top:10px;"></p>
             </div>
           </div>
         </div>
@@ -3236,6 +3284,40 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         }
       } catch {
         showToast('Could not run reminder check.');
+      }
+    };
+
+    window.clearAllChatsUI = async () => {
+      if (!confirm('Delete ALL stored customer chats and test bookings from the database? Your Chatbot Flows and Settings will NOT be deleted.')) {
+        return;
+      }
+      const statusEl = document.getElementById('clearChatsStatusMsg');
+      const resetUsage = !!document.getElementById('clearUsageCheck')?.checked;
+      if (statusEl) { statusEl.style.color = 'var(--muted)'; statusEl.textContent = 'Clearing stored chats & bookings...'; }
+      try {
+        const res = await fetch('wa-inbox.php?api=clear_all_chats', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reset_usage: resetUsage }),
+        });
+        const json = await res.json();
+        if (json.ok) {
+          allChats = [];
+          activePhoneKey = null;
+          activeChatDetail = null;
+          if (statusEl) {
+            statusEl.style.color = 'var(--primary)';
+            statusEl.textContent = `Cleared ${json.deleted_chats || 0} stored chat(s) & all test bookings! Ready for fresh live test.`;
+          }
+          showToast(`Cleared ${json.deleted_chats || 0} chats!`);
+          fetchChats();
+          fetchWorkflows();
+          loadRemindersStatus();
+        } else {
+          if (statusEl) { statusEl.style.color = '#b91c1c'; statusEl.textContent = 'Failed to clear chats.'; }
+        }
+      } catch {
+        if (statusEl) { statusEl.style.color = '#b91c1c'; statusEl.textContent = 'Network error clearing chats.'; }
       }
     };
 
