@@ -249,7 +249,8 @@ function dispatchUsageLimitAlert($milestone, $usage, $phoneNumberId = WA_PHONE_N
           </div>";
         $mailOk = sendBrandedHtmlEmail($settings['admin_email'], $subj, $html);
         $errDetail = !empty($GLOBALS['WA_LAST_MAIL_ERROR']) ? (' (' . $GLOBALS['WA_LAST_MAIL_ERROR'] . ')') : '';
-        $results[] = $mailOk ? 'Email sent' : ('Email failed' . $errDetail);
+        $modeNote = !empty($GLOBALS['WA_LAST_MAIL_MODE']) ? (' via ' . $GLOBALS['WA_LAST_MAIL_MODE']) : '';
+        $results[] = $mailOk ? ('Email sent' . $modeNote) : ('Email failed' . $errDetail);
     }
 
     return !empty($results) ? implode(' | ', $results) : 'Dashboard banner active (no admin phone/email set)';
@@ -257,6 +258,7 @@ function dispatchUsageLimitAlert($milestone, $usage, $phoneNumberId = WA_PHONE_N
 
 function sendBrandedHtmlEmail($toEmail, $subject, $htmlBody) {
     $GLOBALS['WA_LAST_MAIL_ERROR'] = '';
+    $GLOBALS['WA_LAST_MAIL_MODE'] = '';
     $brand = getBrandSettings();
     $fromName = str_replace(["\r", "\n"], '', $brand['sender_name'] ?: 'ReachSkyline Booking');
     $fromEmail = str_replace(["\r", "\n"], '', $brand['sender_email'] ?: 'booking@reachskyline.com');
@@ -267,25 +269,35 @@ function sendBrandedHtmlEmail($toEmail, $subject, $htmlBody) {
     if (!empty($brand['smtp_host']) && !empty($brand['smtp_user']) && !empty($brand['smtp_pass'])) {
         $smtpErr = '';
         if (sendViaSmtpSocket($brand['smtp_host'], (int)$brand['smtp_port'], $brand['smtp_user'], $brand['smtp_pass'], $fromName, $fromEmail, $toEmail, $encodedSubject, $htmlBody, $smtpErr)) {
+            $GLOBALS['WA_LAST_MAIL_MODE'] = 'SMTP (' . $brand['smtp_host'] . ')';
             return true;
         }
         $GLOBALS['WA_LAST_MAIL_ERROR'] = 'SMTP: ' . $smtpErr;
     }
 
-    // 2. Clean PHP mail() WITHOUT -f (Exim on cPanel drops -f when domain mailbox isn't created yet)
+    // 2. Clean PHP mail(): Use the hosting server's own address in From: so Gmail/Exim never
+    // silently drops messages due to SPF mismatch (e.g. reachskyline.com MX/SPF is on Google).
+    $sysUser = function_exists('get_current_user') ? preg_replace('/[^a-zA-Z0-9._-]/', '', (string)@get_current_user()) : '';
+    $srvHost = function_exists('gethostname') ? trim((string)@gethostname()) : '';
+    $serverFromHeader = ($sysUser !== '' && $srvHost !== '' && strpos($srvHost, '.') !== false && stripos(PHP_OS, 'WIN') !== 0)
+        ? "From: {$encodedFromName} <{$sysUser}@{$srvHost}>\r\n"
+        : '';
+
     $headers = "MIME-Version: 1.0\r\n"
         . "Content-Type: text/html; charset=UTF-8\r\n"
-        . "From: {$encodedFromName} <{$fromEmail}>\r\n"
+        . $serverFromHeader
         . "Reply-To: {$encodedFromName} <{$fromEmail}>\r\n"
         . "X-Mailer: ReachSkyline-Booking\r\n";
 
     if (@mail($toEmail, $encodedSubject, $htmlBody, $headers)) {
+        $GLOBALS['WA_LAST_MAIL_MODE'] = $serverFromHeader !== '' ? "Server mail ({$sysUser}@{$srvHost})" : 'Server PHP mail()';
         return true;
     }
 
-    // 3. Fallback using LF headers + server default From if strict sendmail rejects CRLF
+    // 3. Fallback using LF headers if strict sendmail rejects CRLF
     $lfHeaders = str_replace("\r\n", "\n", $headers);
     if (@mail($toEmail, $encodedSubject, $htmlBody, $lfHeaders)) {
+        $GLOBALS['WA_LAST_MAIL_MODE'] = $serverFromHeader !== '' ? "Server mail ({$sysUser}@{$srvHost})" : 'Server PHP mail()';
         return true;
     }
 
@@ -399,7 +411,8 @@ function sendTestAlertsNow($phoneNumberId = WA_PHONE_NUMBER_ID) {
           </div>";
         $mailOk = sendBrandedHtmlEmail($settings['admin_email'], $subj, $html);
         $errDetail = !empty($GLOBALS['WA_LAST_MAIL_ERROR']) ? (' (' . $GLOBALS['WA_LAST_MAIL_ERROR'] . ')') : '';
-        $results[] = $mailOk ? 'Email sent' : ('Email failed' . $errDetail);
+        $modeNote = !empty($GLOBALS['WA_LAST_MAIL_MODE']) ? (' via ' . $GLOBALS['WA_LAST_MAIL_MODE']) : '';
+        $results[] = $mailOk ? ('Email sent' . $modeNote) : ('Email failed' . $errDetail);
     }
 
     return !empty($results) ? implode(' | ', $results) : 'Add an Admin Email or WhatsApp number first.';
