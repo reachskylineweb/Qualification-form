@@ -11,6 +11,10 @@
 require_once __DIR__ . '/wa-config.php';
 require_once __DIR__ . '/wa-workflows.php';
 require_once __DIR__ . '/wa-usage.php';
+if (!defined('WA_REMINDERS_LIB_ONLY')) {
+    define('WA_REMINDERS_LIB_ONLY', true);
+}
+require_once __DIR__ . '/wa-reminders.php';
 
 // ==================== 1. WEBHOOK VERIFICATION (GET) ====================
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -64,6 +68,10 @@ if (!$payload || empty($payload['entry'])) {
 $value = $payload['entry'][0]['changes'][0]['value'] ?? null;
 if (!$value || empty($value['messages'])) {
     echo json_encode(['status' => 'no_messages']);
+    if (function_exists('fastcgi_finish_request')) {
+        @fastcgi_finish_request();
+    }
+    triggerRemindersThrottled('webhook', 120);
     exit;
 }
 

@@ -4,6 +4,10 @@
  * Included by whatsapp-webhook.php and wa-inbox.php
  */
 
+if (function_exists('date_default_timezone_set')) {
+    @date_default_timezone_set('Asia/Kolkata');
+}
+
 if (!defined('WA_PHONE_NUMBER_ID')) {
     // Live Production Number: +91 79044 49342 (Reach Skyline | WABA: 1483011516655714)
     define('WA_PHONE_NUMBER_ID', '1558630873991900');

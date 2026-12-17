@@ -8,6 +8,10 @@ session_start();
 require_once __DIR__ . '/wa-config.php';
 require_once __DIR__ . '/wa-workflows.php';
 require_once __DIR__ . '/wa-usage.php';
+if (!defined('WA_REMINDERS_LIB_ONLY')) {
+    define('WA_REMINDERS_LIB_ONLY', true);
+}
+require_once __DIR__ . '/wa-reminders.php';
 
 // Public brand logo asset endpoint (safe image-only stream for login & dashboard)
 if (isset($_GET['asset']) && $_GET['asset'] === 'logo') {
@@ -153,6 +157,8 @@ if (isset($_GET['api'])) {
         usort($chats, function ($a, $b) {
             return $b['updated_at'] <=> $a['updated_at'];
         });
+
+        triggerRemindersThrottled('dashboard', 120);
 
         echo json_encode([
             'ok' => true,
@@ -560,6 +566,25 @@ if (isset($_GET['api'])) {
         $saved = saveAlertSettings($input);
         $resMsg = sendTestAlertsNow(WA_PHONE_NUMBER_ID);
         echo json_encode(['ok' => true, 'result' => $resMsg, 'settings' => $saved]);
+        exit;
+    }
+
+    // --- 11b. REMINDER QUEUE STATUS & MANUAL RUN ---
+    if ($apiAction === 'reminders_status') {
+        $res = processDueAppointmentReminders(['dry_run' => true, 'source' => 'status_check']);
+        echo json_encode($res);
+        exit;
+    }
+
+    if ($apiAction === 'run_reminders' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $forceId = trim((string)($input['booking_id'] ?? ''));
+        $res = processDueAppointmentReminders([
+            'dry_run' => false,
+            'force_booking_id' => $forceId,
+            'source' => $forceId !== '' ? 'manual_single' : 'manual_dashboard',
+        ]);
+        echo json_encode($res);
         exit;
     }
 
@@ -1736,7 +1761,20 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
             <!-- Card 5: Channel Health & Automated Appointment Reminders Cron -->
             <div class="card-box">
-              <h2 style="font-size:16px;font-weight:700;margin-bottom:10px;">Connected Channel &amp; Automated Reminders</h2>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+                <h2 style="font-size:16px;font-weight:700;margin:0;">Connected Channel &amp; Automated Reminders</h2>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="button" class="btn-outline" style="padding:6px 12px;font-size:12px;" onclick="loadRemindersStatus()">Refresh Queue</button>
+                  <button type="button" class="btn-primary" style="padding:6px 14px;font-size:12px;" onclick="runRemindersNowUI()">Run Reminders Now</button>
+                </div>
+              </div>
+
+              <div id="reminderEngineHealth" style="background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12px;color:var(--text);">
+                Checking reminder engine status...
+              </div>
+
+              <div id="reminderQueueBox" style="margin-bottom:14px;"></div>
+
               <div class="form-grid-2" style="margin-bottom:14px;">
                 <div>
                   <div class="summary-label">WhatsApp Number</div>
@@ -1756,12 +1794,18 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 </div>
               </div>
 
-              <label class="field-label">cPanel Cron Command (Run Every 15 Minutes for Multi-Day Call Reminders)</label>
+              <?php $cronScriptPath = realpath(__DIR__ . '/wa-reminders.php') ?: (__DIR__ . '/wa-reminders.php'); ?>
+              <label class="field-label">Recommended cPanel Cron Command (PHP CLI — Every 5 Mins, No Curl Block)</label>
               <div class="wf-link-box" style="margin-bottom:10px;">
-                <span>*/15 * * * * curl -s "https://reachskyline.com/chat-session/wa-reminders.php?key=<?= htmlspecialchars(WA_VERIFY_TOKEN) ?>" &gt;/dev/null 2&gt;&amp;1</span>
-                <button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="copyText('curl -s &quot;https://reachskyline.com/chat-session/wa-reminders.php?key=<?= htmlspecialchars(WA_VERIFY_TOKEN) ?>&quot; >/dev/null 2>&1')">Copy</button>
+                <span>*/5 * * * * php -q "<?= htmlspecialchars($cronScriptPath) ?>" &gt;/dev/null 2&gt;&amp;1</span>
+                <button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="copyText('php -q &quot;<?= htmlspecialchars($cronScriptPath) ?>&quot; >/dev/null 2>&1')">Copy</button>
               </div>
-              <label class="field-label">Meta Utility Template (Category = Utility, Name = <code><?= htmlspecialchars(WA_REMINDER_TEMPLATE_NAME) ?></code>)</label>
+              <label class="field-label">Alternative HTTP Cron URL (For cron-job.org or cPanel curl)</label>
+              <div class="wf-link-box" style="margin-bottom:10px;">
+                <span>https://reachskyline.com/chat-session/wa-reminders.php?key=<?= htmlspecialchars(WA_VERIFY_TOKEN) ?></span>
+                <button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="copyText('https://reachskyline.com/chat-session/wa-reminders.php?key=<?= htmlspecialchars(WA_VERIFY_TOKEN) ?>')">Copy</button>
+              </div>
+              <label class="field-label">Meta Utility Template (Required ONLY if booking is &gt;24h ahead — Category = Utility, Name = <code><?= htmlspecialchars(WA_REMINDER_TEMPLATE_NAME) ?></code>, Language = <code><?= htmlspecialchars(WA_REMINDER_TEMPLATE_LANG) ?></code>)</label>
               <div class="wf-link-box">
                 <span>Hi {{1}}, gentle reminder for your 1-on-1 Reach Skyline Discovery Meet on {{2}} at {{3}}. See you in the meet!</span>
                 <button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="copyText('Hi {{1}}, gentle reminder for your 1-on-1 Reach Skyline Discovery Meet on {{2}} at {{3}}. See you in the meet!')">Copy</button>
@@ -1864,7 +1908,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       if (mobTitle) mobTitle.textContent = TAB_TITLES[tabName] || 'ReachSkyline Booking';
       closeMobileSidebar();
       if (tabName === 'workflows') fetchWorkflows();
-      if (tabName === 'admin') { loadAdminSettings(); loadAlertSettings(); loadIceBreakers(); }
+      if (tabName === 'admin') { loadAdminSettings(); loadAlertSettings(); loadIceBreakers(); loadRemindersStatus(); }
       if (tabName === 'dashboard') renderDashboard();
       if (tabName === 'contacts') renderContactsTable();
     }
@@ -3111,6 +3155,87 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       } else {
         statusEl.style.color = '#dc2626';
         statusEl.textContent = json.error || 'Failed to update password.';
+      }
+    };
+
+    window.renderRemindersQueue = (json) => {
+      const healthEl = document.getElementById('reminderEngineHealth');
+      const boxEl = document.getElementById('reminderQueueBox');
+      if (!healthEl || !boxEl) return;
+
+      const cs = json?.cron_status || {};
+      if (cs.last_run_at) {
+        healthEl.innerHTML = `<span style="color:var(--primary);font-weight:700;">● Auto-Checker Active</span> &nbsp;•&nbsp; Last checked: <strong>${esc(formatTime(cs.last_run_at))}</strong> (${esc(cs.last_source || 'cron')}) &nbsp;•&nbsp; Checked: ${cs.checked || 0}, Sent: ${cs.sent || 0}, Failed: ${cs.failed || 0}`;
+      } else {
+        healthEl.innerHTML = `<span style="color:#d97706;font-weight:700;">⚠ Reminder Cron Not Run Automatically Yet</span> — Click <strong>Run Reminders Now</strong> or add the cPanel Cron / cron-job.org URL below so reminders trigger even when the dashboard is closed.`;
+      }
+
+      const q = Array.isArray(json?.queue) ? json.queue : [];
+      if (!q.length) {
+        boxEl.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:10px 12px;border:1px dashed var(--border);border-radius:10px;">No booked calendar slots recorded yet. Once a customer picks a date &amp; time in WhatsApp chat, their scheduled reminder appears here.</div>`;
+        return;
+      }
+
+      const statusBadge = (s) => {
+        if (s === 'sent') return `<span class="badge badge-done">Sent</span>`;
+        if (s === 'due_now') return `<span class="badge badge-prog">Due Now</span>`;
+        if (s === 'scheduled') return `<span class="badge badge-prog">Scheduled</span>`;
+        if (s === 'failed') return `<span class="badge" style="background:#fee2e2;color:#b91c1c;">Failed</span>`;
+        if (s === 'skipped_off') return `<span class="badge badge-paused">Reminder OFF</span>`;
+        return `<span class="badge badge-paused">Missed &gt;2h</span>`;
+      };
+
+      boxEl.innerHTML = `
+        <div style="font-size:12px;font-weight:700;margin-bottom:6px;">Scheduled Booking Reminders (${q.length})</div>
+        <div style="display:flex;flex-direction:column;gap:8px;max-height:280px;overflow-y:auto;">
+          ${q.map(item => `
+            <div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:#fff;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+              <div style="min-width:200px;flex:1;">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <strong style="font-size:13px;">${esc(item.name)}</strong>
+                  <span style="font-size:11.5px;color:var(--muted);">+${esc(item.phone)}</span>
+                  ${statusBadge(item.status)}
+                </div>
+                <div style="font-size:12px;margin-top:4px;color:var(--text);">Slot: <strong>${esc(item.slot_label)}</strong> &nbsp;•&nbsp; Mode: ${esc(item.window_mode)}</div>
+                <div style="font-size:11.5px;margin-top:2px;color:${item.status === 'failed' ? '#b91c1c' : 'var(--muted)'};">${esc(item.reason || '')}</div>
+              </div>
+              ${item.status !== 'sent' ? `<button type="button" class="btn-outline" style="padding:5px 10px;font-size:11.5px;" onclick="runRemindersNowUI('${esc(item.booking_id)}')">Send Now</button>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      `;
+    };
+
+    window.loadRemindersStatus = async () => {
+      try {
+        const res = await fetch('wa-inbox.php?api=reminders_status', { cache: 'no-store' });
+        const json = await res.json();
+        if (json.ok) renderRemindersQueue(json);
+      } catch {}
+    };
+
+    window.runRemindersNowUI = async (forceBookingId = '') => {
+      const healthEl = document.getElementById('reminderEngineHealth');
+      if (healthEl) healthEl.textContent = forceBookingId ? 'Sending reminder now...' : 'Running due reminders check...';
+      try {
+        const res = await fetch('wa-inbox.php?api=run_reminders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ booking_id: forceBookingId || '' }),
+        });
+        const json = await res.json();
+        if (json.ok) {
+          renderRemindersQueue(json);
+          if (json.sent > 0) {
+            showToast(`Sent ${json.sent} reminder(s)!`);
+          } else if (json.failed > 0) {
+            showToast('Reminder failed — check error in queue!');
+          } else {
+            showToast(`Checked ${json.checked || 0} bookings — none due right now.`);
+          }
+        }
+      } catch {
+        showToast('Could not run reminder check.');
       }
     };
 
