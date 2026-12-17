@@ -1688,8 +1688,8 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 <span>Auto-pause non-Ad bot replies after 1,000 messages (leave unchecked to continue on Meta billing)</span>
               </label>
               <div style="margin-bottom:12px;">
-                <button type="button" class="gf-add-opt" style="font-size:12px;color:var(--muted);" onclick="const el=document.getElementById('smtpAdvBox');el.style.display=el.style.display==='none'?'block':'none';">
-                  Optional: SMTP Mail Server (Recommended for Gmail App Password / cPanel Email)
+                <button type="button" class="btn-outline" style="font-size:12px;padding:6px 12px;" onclick="const el=document.getElementById('smtpAdvBox');el.style.display=el.style.display==='none'?'block':'none';">
+                  ⚙️ Optional: SMTP Mail Server (Gmail App Password — 100% Inbox)
                 </button>
                 <div id="smtpAdvBox" style="display:none;margin-top:8px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);">
                   <div class="form-grid-2">

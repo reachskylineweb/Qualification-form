@@ -247,7 +247,8 @@ function dispatchUsageLimitAlert($milestone, $usage, $phoneNumberId = WA_PHONE_N
               <a href=\"https://reachskyline.com/chat-session/wa-inbox.php\" style=\"display:inline-block;background:#059669;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600;font-size:13px;\">Open {$appName} Dashboard</a>
             </div>
           </div>";
-        $mailOk = sendBrandedHtmlEmail($settings['admin_email'], $subj, $html);
+        $plainText = trim(str_replace('*', '', $msg)) . "\n\nOpen Dashboard: https://reachskyline.com/chat-session/wa-inbox.php";
+        $mailOk = sendBrandedHtmlEmail($settings['admin_email'], $subj, $html, $plainText);
         $errDetail = !empty($GLOBALS['WA_LAST_MAIL_ERROR']) ? (' (' . $GLOBALS['WA_LAST_MAIL_ERROR'] . ')') : '';
         $modeNote = !empty($GLOBALS['WA_LAST_MAIL_MODE']) ? (' via ' . $GLOBALS['WA_LAST_MAIL_MODE']) : '';
         $results[] = $mailOk ? ('Email sent' . $modeNote) : ('Email failed' . $errDetail);
@@ -256,16 +257,30 @@ function dispatchUsageLimitAlert($milestone, $usage, $phoneNumberId = WA_PHONE_N
     return !empty($results) ? implode(' | ', $results) : 'Dashboard banner active (no admin phone/email set)';
 }
 
-function sendBrandedHtmlEmail($toEmail, $subject, $htmlBody) {
+function toPlainEmailText($htmlBody) {
+    $txt = preg_replace('/<\/(p|div|tr|li|h[1-6])>/i', "\n", (string)$htmlBody);
+    $txt = preg_replace('/<br\s*\/?>/i', "\n", $txt);
+    $txt = preg_replace('/<\/td>/i', ': ', $txt);
+    $txt = strip_tags($txt);
+    $txt = html_entity_decode($txt, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $lines = array_map('trim', explode("\n", $txt));
+    $lines = array_values(array_filter($lines, function ($l) { return $l !== ''; }));
+    return implode("\n", $lines);
+}
+
+function sendBrandedHtmlEmail($toEmail, $subject, $htmlBody, $plainTextBody = '') {
     $GLOBALS['WA_LAST_MAIL_ERROR'] = '';
     $GLOBALS['WA_LAST_MAIL_MODE'] = '';
     $brand = getBrandSettings();
     $fromName = str_replace(["\r", "\n"], '', $brand['sender_name'] ?: 'ReachSkyline Booking');
     $fromEmail = str_replace(["\r", "\n"], '', $brand['sender_email'] ?: 'booking@reachskyline.com');
-    $encodedFromName = '=?UTF-8?B?' . base64_encode($fromName) . '?=';
-    $encodedSubject = '=?UTF-8?B?' . base64_encode((string)$subject) . '?=';
 
-    // 1. Use authenticated SMTP if configured (100% Gmail/cPanel Inbox delivery)
+    $asciiSubject = str_replace(['—', '–', '•'], ['-', '-', '|'], (string)$subject);
+    $encodedSubject = preg_match('/[^\x20-\x7E]/', $asciiSubject)
+        ? ('=?UTF-8?B?' . base64_encode($asciiSubject) . '?=')
+        : $asciiSubject;
+
+    // 1. Use authenticated SMTP if configured (100% Gmail/cPanel Inbox delivery with rich HTML)
     if (!empty($brand['smtp_host']) && !empty($brand['smtp_user']) && !empty($brand['smtp_pass'])) {
         $smtpErr = '';
         if (sendViaSmtpSocket($brand['smtp_host'], (int)$brand['smtp_port'], $brand['smtp_user'], $brand['smtp_pass'], $fromName, $fromEmail, $toEmail, $encodedSubject, $htmlBody, $smtpErr)) {
@@ -275,29 +290,21 @@ function sendBrandedHtmlEmail($toEmail, $subject, $htmlBody) {
         $GLOBALS['WA_LAST_MAIL_ERROR'] = 'SMTP: ' . $smtpErr;
     }
 
-    // 2. Clean PHP mail(): Use the hosting server's own address in From: so Gmail/Exim never
-    // silently drops messages due to SPF mismatch (e.g. reachskyline.com MX/SPF is on Google).
+    // 2. Shared cPanel PHP mail(): use Linux LF (\n) headers + clean text/plain + server sender
+    // Matches the exact format accepted into Gmail Inbox by peace.herosite.pro without CRLF/HTML/Reply-To drops.
     $sysUser = function_exists('get_current_user') ? preg_replace('/[^a-zA-Z0-9._-]/', '', (string)@get_current_user()) : '';
     $srvHost = function_exists('gethostname') ? trim((string)@gethostname()) : '';
-    $serverFromHeader = ($sysUser !== '' && $srvHost !== '' && strpos($srvHost, '.') !== false && stripos(PHP_OS, 'WIN') !== 0)
-        ? "From: {$encodedFromName} <{$sysUser}@{$srvHost}>\r\n"
+    $serverFromAddr = ($sysUser !== '' && $srvHost !== '' && strpos($srvHost, '.') !== false && stripos(PHP_OS, 'WIN') !== 0)
+        ? "{$sysUser}@{$srvHost}"
         : '';
 
-    $headers = "MIME-Version: 1.0\r\n"
-        . "Content-Type: text/html; charset=UTF-8\r\n"
-        . $serverFromHeader
-        . "Reply-To: {$encodedFromName} <{$fromEmail}>\r\n"
-        . "X-Mailer: ReachSkyline-Booking\r\n";
+    $plainBody = trim((string)$plainTextBody) !== '' ? trim((string)$plainTextBody) : toPlainEmailText($htmlBody);
+    $eol = (stripos(PHP_OS, 'WIN') === 0) ? "\r\n" : "\n";
+    $headers = ($serverFromAddr !== '' ? "From: {$serverFromAddr}{$eol}" : '')
+        . "Content-Type: text/plain; charset=UTF-8{$eol}";
 
-    if (@mail($toEmail, $encodedSubject, $htmlBody, $headers)) {
-        $GLOBALS['WA_LAST_MAIL_MODE'] = $serverFromHeader !== '' ? "Server mail ({$sysUser}@{$srvHost})" : 'Server PHP mail()';
-        return true;
-    }
-
-    // 3. Fallback using LF headers if strict sendmail rejects CRLF
-    $lfHeaders = str_replace("\r\n", "\n", $headers);
-    if (@mail($toEmail, $encodedSubject, $htmlBody, $lfHeaders)) {
-        $GLOBALS['WA_LAST_MAIL_MODE'] = $serverFromHeader !== '' ? "Server mail ({$sysUser}@{$srvHost})" : 'Server PHP mail()';
+    if (@mail($toEmail, $encodedSubject, $plainBody, $headers)) {
+        $GLOBALS['WA_LAST_MAIL_MODE'] = $serverFromAddr !== '' ? "Server mail ({$serverFromAddr})" : 'Server PHP mail()';
         return true;
     }
 
@@ -392,7 +399,7 @@ function sendTestAlertsNow($phoneNumberId = WA_PHONE_NUMBER_ID) {
 
     if (!empty($settings['admin_email']) && filter_var($settings['admin_email'], FILTER_VALIDATE_EMAIL)) {
         $appName = htmlspecialchars($brand['app_name'], ENT_QUOTES, 'UTF-8');
-        $subj = "[TEST] {$brand['app_name']} — Email & Limit Alerts Active";
+        $subj = "[TEST] {$brand['app_name']} - Email & Limit Alerts Active";
         $html = "
           <div style=\"font-family:Arial,sans-serif;max-width:560px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;\">
             <div style=\"background:#064e3b;color:#ffffff;padding:18px 22px;\">
@@ -409,7 +416,13 @@ function sendTestAlertsNow($phoneNumberId = WA_PHONE_NUMBER_ID) {
               <a href=\"https://reachskyline.com/chat-session/wa-inbox.php\" style=\"display:inline-block;background:#059669;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600;font-size:13px;\">Open {$appName}</a>
             </div>
           </div>";
-        $mailOk = sendBrandedHtmlEmail($settings['admin_email'], $subj, $html);
+        $plainText = "{$brand['app_name']} - Email Alerts Verified & Active\n\n"
+            . "Your email alerts are configured properly!\n"
+            . "- New Appointments: Instant email with customer details & Google Meet link.\n"
+            . "- 1,000 Free Limit: Automatic alerts at 800 (80%), 950 (95%), & 1,000 (100%).\n"
+            . "- Current Usage ({$monthLabel}): {$used} / 1,000 used ({$left} free left).\n\n"
+            . "Open Dashboard: https://reachskyline.com/chat-session/wa-inbox.php";
+        $mailOk = sendBrandedHtmlEmail($settings['admin_email'], $subj, $html, $plainText);
         $errDetail = !empty($GLOBALS['WA_LAST_MAIL_ERROR']) ? (' (' . $GLOBALS['WA_LAST_MAIL_ERROR'] . ')') : '';
         $modeNote = !empty($GLOBALS['WA_LAST_MAIL_MODE']) ? (' via ' . $GLOBALS['WA_LAST_MAIL_MODE']) : '';
         $results[] = $mailOk ? ('Email sent' . $modeNote) : ('Email failed' . $errDetail);
@@ -461,7 +474,15 @@ function sendAppointmentBookingEmail($booking) {
     $slotLabel = trim((string)($booking['slot_label'] ?? ''));
     $meetLink = trim((string)($booking['meet_link'] ?? ''));
 
-    $subj = "[New Booking] {$name} — {$slotLabel}";
+    $subj = "[New Booking] {$name} - {$slotLabel}";
+    $plainBooking = "{$brand['app_name']} - New 1-on-1 Appointment Booked\n\n"
+        . "Customer Name: {$name}\n"
+        . "WhatsApp / Phone: +{$phone}\n"
+        . "Industry: {$industry}\n"
+        . "Workflow: {$wfName}\n"
+        . "Booked Slot: {$slotLabel}\n"
+        . "Google Meet: " . ($meetLink !== '' ? $meetLink : 'Saved in Google Calendar') . "\n\n"
+        . "Open Dashboard: https://reachskyline.com/chat-session/wa-inbox.php";
     $meetHtml = $meetLink !== ''
         ? "<a href=\"" . htmlspecialchars($meetLink, ENT_QUOTES, 'UTF-8') . "\" style=\"color:#059669;font-weight:600;\">" . htmlspecialchars($meetLink, ENT_QUOTES, 'UTF-8') . "</a>"
         : "<span style=\"color:#64748b;\">Saved in Google Calendar</span>";
@@ -486,6 +507,6 @@ function sendAppointmentBookingEmail($booking) {
           </div>
         </div>
       </div>";
-    return sendBrandedHtmlEmail($toEmail, $subj, $html);
+    return sendBrandedHtmlEmail($toEmail, $subj, $html, $plainBooking);
 }
 ?>
