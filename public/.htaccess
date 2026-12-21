@@ -1,7 +1,31 @@
 <IfModule mod_rewrite.c>
   RewriteEngine On
+
+  # 1. Hide .php and .html extensions from browser address bar (GET requests only; never touch POST/API/Webhooks)
+  RewriteCond %{THE_REQUEST} \s/+(.+/)?wa-inbox\.php[\s?] [NC]
+  RewriteCond %{REQUEST_METHOD} =GET
+  RewriteCond %{QUERY_STRING} !(^|&)(api|asset)= [NC]
+  RewriteRule ^ /%1dashboard [R=302,L]
+
+  RewriteCond %{THE_REQUEST} \s/+(.+/)?pricing\.(html|php)[\s?] [NC]
+  RewriteCond %{REQUEST_METHOD} =GET
+  RewriteRule ^ /%1pricing [R=302,L]
+
+  RewriteCond %{THE_REQUEST} \s/+(.+/)?index\.html[\s?] [NC]
+  RewriteCond %{REQUEST_METHOD} =GET
+  RewriteRule ^ /%1 [R=302,L]
+
+  # 2. Clean extensionless SaaS routes
+  RewriteRule ^(dashboard|studio|inbox)/?$ wa-inbox.php [L,QSA]
+  RewriteRule ^pricing/?$ pricing.html [L,QSA]
+  RewriteRule ^webhook/?$ whatsapp-webhook.php [L,QSA]
+  RewriteRule ^reminders/?$ wa-reminders.php [L,QSA]
+
+  # 3. Serve existing static assets & files directly
   RewriteCond %{REQUEST_FILENAME} -f [OR]
   RewriteCond %{REQUEST_FILENAME} -d
   RewriteRule ^ - [L]
+
+  # 4. SPA fallback for Qualification Page
   RewriteRule ^ index.html [L]
 </IfModule>

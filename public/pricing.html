@@ -647,7 +647,7 @@
   <!-- Top Navigation -->
   <header class="topbar">
     <div class="topbar-inner">
-      <a href="pricing.html" class="brand-link">
+      <a href="./pricing" class="brand-link">
         <span class="brand-logo-pill">
           <img id="navBrandLogo" src="./logo.png" alt="ReachSkyline" />
         </span>
@@ -655,7 +655,7 @@
         <span class="brand-tag">WhatsApp Booking &amp; Chatbot SaaS</span>
       </a>
       <div class="nav-actions">
-        <a href="wa-inbox.php" class="btn btn-outline">Studio Dashboard</a>
+        <a href="./dashboard" class="btn btn-outline">Studio Dashboard</a>
         <a href="https://wa.me/917904449342?text=Hi%2C%20I%20want%20to%20book%20a%20live%20demo%20of%20ReachSkyline" target="_blank" id="demoWaBtn" class="btn btn-primary">Book Live Demo</a>
       </div>
     </div>
@@ -731,7 +731,7 @@
           </div>
         </div>
 
-        <a href="wa-inbox.php" class="btn btn-outline plan-cta">Start Free</a>
+        <a href="./dashboard" class="btn btn-outline plan-cta">Start Free</a>
 
         <div class="feat-group-title">What's Included</div>
         <ul class="feat-list">
@@ -1145,14 +1145,14 @@
 
   <footer class="footer">
     &copy; <span id="footerYear">2026</span> <strong id="footerBizName">Reach Skyline</strong> • Powered by <span id="footerAppName">ReachSkyline</span>.
-    &nbsp;|&nbsp; <a href="wa-inbox.php" style="color:var(--primary);font-weight:600;">Sign In to Dashboard →</a>
+    &nbsp;|&nbsp; <a href="./dashboard" style="color:var(--primary);font-weight:600;">Sign In to Dashboard →</a>
   </footer>
 
   <script>
     document.getElementById('footerYear').textContent = new Date().getFullYear();
 
-    // Optional live brand sync when hosted alongside wa-inbox.php (gracefully ignored if opened standalone as static HTML)
-    fetch('wa-inbox.php?asset=public_brand', { cache: 'no-store' })
+    // Optional live brand sync when hosted alongside dashboard (gracefully ignored if opened standalone as static HTML)
+    fetch('./dashboard?asset=public_brand', { cache: 'no-store' })
       .then(r => r.ok ? r.json() : null)
       .then(data => {
         if (!data || !data.ok) return;

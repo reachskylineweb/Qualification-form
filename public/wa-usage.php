@@ -125,7 +125,7 @@ function verifyAdminPassword($inputPassword) {
 function getBrandLogoUrlPath() {
     $brand = getBrandSettings();
     if (!empty($brand['logo_file']) && file_exists(SESSIONS_DIR . '/' . $brand['logo_file'])) {
-        return 'wa-inbox.php?asset=logo&v=' . (@filemtime(SESSIONS_DIR . '/' . $brand['logo_file']) ?: time());
+        return './dashboard?asset=logo&v=' . (@filemtime(SESSIONS_DIR . '/' . $brand['logo_file']) ?: time());
     }
     return './logo.png';
 }
@@ -290,10 +290,10 @@ function dispatchUsageLimitAlert($milestone, $usage, $phoneNumberId = WA_PHONE_N
                 <div style=\"font-size:20px;font-weight:700;color:{$accent};\">{$usedFmt} / 1,000 Used</div>
                 <div style=\"font-size:12.5px;color:#475569;margin-top:2px;\">{$leftFmt} free replies remaining • Click-to-WhatsApp Ad (72h) chats remain ₹0 FREE.</div>
               </div>
-              <a href=\"https://reachskyline.com/chat-session/wa-inbox.php\" style=\"display:inline-block;background:#059669;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600;font-size:13px;\">Open {$appName} Dashboard</a>
+              <a href=\"https://reachskyline.com/chat-session/dashboard\" style=\"display:inline-block;background:#059669;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600;font-size:13px;\">Open {$appName} Dashboard</a>
             </div>
           </div>";
-        $plainText = trim(str_replace('*', '', $msg)) . "\n\nOpen Dashboard: https://reachskyline.com/chat-session/wa-inbox.php";
+        $plainText = trim(str_replace('*', '', $msg)) . "\n\nOpen Dashboard: https://reachskyline.com/chat-session/dashboard";
         $mailOk = sendBrandedHtmlEmail($settings['admin_email'], $subj, $html, $plainText);
         $errDetail = !empty($GLOBALS['WA_LAST_MAIL_ERROR']) ? (' (' . $GLOBALS['WA_LAST_MAIL_ERROR'] . ')') : '';
         $modeNote = !empty($GLOBALS['WA_LAST_MAIL_MODE']) ? (' via ' . $GLOBALS['WA_LAST_MAIL_MODE']) : '';
@@ -509,7 +509,7 @@ function sendTestAlertsNow($phoneNumberId = WA_PHONE_NUMBER_ID) {
                 <li><strong>1,000 Free Limit:</strong> Automatic alerts at 800 (80%), 950 (95%), &amp; 1,000 (100%).</li>
                 <li><strong>Current Usage ({$monthLabel}):</strong> {$used} / 1,000 used ({$left} free left).</li>
               </ul>
-              <a href=\"https://reachskyline.com/chat-session/wa-inbox.php\" style=\"display:inline-block;background:#059669;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600;font-size:13px;\">Open {$appName}</a>
+              <a href=\"https://reachskyline.com/chat-session/dashboard\" style=\"display:inline-block;background:#059669;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600;font-size:13px;\">Open {$appName}</a>
             </div>
           </div>";
         $plainText = "{$brand['app_name']} - Email Alerts Verified & Active\n\n"
@@ -517,7 +517,7 @@ function sendTestAlertsNow($phoneNumberId = WA_PHONE_NUMBER_ID) {
             . "- New Appointments: Instant email with customer details & Google Meet link.\n"
             . "- 1,000 Free Limit: Automatic alerts at 800 (80%), 950 (95%), & 1,000 (100%).\n"
             . "- Current Usage ({$monthLabel}): {$used} / 1,000 used ({$left} free left).\n\n"
-            . "Open Dashboard: https://reachskyline.com/chat-session/wa-inbox.php";
+            . "Open Dashboard: https://reachskyline.com/chat-session/dashboard";
         $mailOk = sendBrandedHtmlEmail($settings['admin_email'], $subj, $html, $plainText);
         $errDetail = !empty($GLOBALS['WA_LAST_MAIL_ERROR']) ? (' (' . $GLOBALS['WA_LAST_MAIL_ERROR'] . ')') : '';
         $modeNote = !empty($GLOBALS['WA_LAST_MAIL_MODE']) ? (' via ' . $GLOBALS['WA_LAST_MAIL_MODE']) : '';
@@ -579,7 +579,7 @@ function sendAppointmentBookingEmail($booking) {
         . "Workflow: {$wfName}\n"
         . "Booked Slot: {$slotLabel}\n"
         . "Google Meet: " . ($meetLink !== '' ? $meetLink : 'Saved in Google Calendar') . "\n\n"
-        . "Open Dashboard: https://reachskyline.com/chat-session/wa-inbox.php";
+        . "Open Dashboard: https://reachskyline.com/chat-session/dashboard";
     $meetHtml = $meetLink !== ''
         ? "<a href=\"" . htmlspecialchars($meetLink, ENT_QUOTES, 'UTF-8') . "\" style=\"color:#059669;font-weight:600;\">" . htmlspecialchars($meetLink, ENT_QUOTES, 'UTF-8') . "</a>"
         : "<span style=\"color:#64748b;\">Saved in Google Calendar</span>";
@@ -600,7 +600,7 @@ function sendAppointmentBookingEmail($booking) {
             <tr><td style=\"padding:8px 0;color:#64748b;\">Google Meet</td><td style=\"padding:8px 0;\">{$meetHtml}</td></tr>
           </table>
           <div style=\"margin-top:16px;\">
-            <a href=\"https://reachskyline.com/chat-session/wa-inbox.php\" style=\"display:inline-block;background:#059669;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600;font-size:13px;\">Open {$appName}</a>
+            <a href=\"https://reachskyline.com/chat-session/dashboard\" style=\"display:inline-block;background:#059669;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600;font-size:13px;\">Open {$appName}</a>
           </div>
         </div>
       </div>";

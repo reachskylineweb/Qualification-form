@@ -52,14 +52,14 @@ $loginError = '';
 if (isset($_GET['logout'])) {
     $_SESSION['rs_wa_inbox_auth'] = false;
     session_destroy();
-    header('Location: wa-inbox.php');
+    header('Location: ./dashboard');
     exit;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['inbox_password'])) {
     if (verifyAdminPassword((string)$_POST['inbox_password'])) {
         $_SESSION['rs_wa_inbox_auth'] = true;
-        header('Location: wa-inbox.php');
+        header('Location: ./dashboard');
         exit;
     } else {
         $loginError = 'Incorrect password. Please try again.';
@@ -1324,7 +1324,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       </div>
       <button type="submit">Sign In to Dashboard</button>
       <div style="margin-top:14px;">
-        <a href="pricing.html" style="font-size:12.5px;color:var(--primary);font-weight:600;text-decoration:none;">View SaaS Pricing &amp; Plans →</a>
+        <a href="./pricing" style="font-size:12.5px;color:var(--primary);font-weight:600;text-decoration:none;">View SaaS Pricing &amp; Plans →</a>
       </div>
     </form>
   </div>
@@ -1410,7 +1410,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
           </span>
         </button>
 
-        <a href="pricing.html" target="_blank" class="sb-item" style="text-decoration:none;">
+        <a href="./pricing" target="_blank" class="sb-item" style="text-decoration:none;">
           <span class="sb-item-left">
             <span class="sb-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></span>
             <span class="sb-hide">Pricing Page ↗</span>
@@ -2055,7 +2055,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 </div>
                 <div>
                   <div class="summary-label">Webhook URL</div>
-                  <div class="summary-val" style="font-size:12px;">https://reachskyline.com/chat-session/whatsapp-webhook.php</div>
+                  <div class="summary-val" style="font-size:12px;">https://reachskyline.com/chat-session/webhook</div>
                 </div>
                 <div>
                   <div class="summary-label">Chat Storage &amp; Google Sheet</div>
@@ -2071,8 +2071,8 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
               </div>
               <label class="field-label">Alternative HTTP Cron URL (For cron-job.org or cPanel curl)</label>
               <div class="wf-link-box" style="margin-bottom:10px;">
-                <span>https://reachskyline.com/chat-session/wa-reminders.php?key=<?= htmlspecialchars(WA_VERIFY_TOKEN) ?></span>
-                <button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="copyText('https://reachskyline.com/chat-session/wa-reminders.php?key=<?= htmlspecialchars(WA_VERIFY_TOKEN) ?>')">Copy</button>
+                <span>https://reachskyline.com/chat-session/reminders?key=<?= htmlspecialchars(WA_VERIFY_TOKEN) ?></span>
+                <button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="copyText('https://reachskyline.com/chat-session/reminders?key=<?= htmlspecialchars(WA_VERIFY_TOKEN) ?>')">Copy</button>
               </div>
               <label class="field-label">Meta Utility Template (Required ONLY if booking is &gt;24h ahead — Category = Utility, Name = <code><?= htmlspecialchars(WA_REMINDER_TEMPLATE_NAME) ?></code>, Language = <code><?= htmlspecialchars(WA_REMINDER_TEMPLATE_LANG) ?></code>)</label>
               <div class="wf-link-box">
@@ -2566,7 +2566,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     async function fetchSingleChat(phoneKey, forceScroll = false) {
       if (!phoneKey) return;
       try {
-        const res = await fetch(`wa-inbox.php?api=chat&phone=${encodeURIComponent(phoneKey)}`, { cache: 'no-store' });
+        const res = await fetch(`./dashboard?api=chat&phone=${encodeURIComponent(phoneKey)}`, { cache: 'no-store' });
         if (res.status === 401) { window.location.reload(); return; }
         const json = await res.json();
         if (json.ok && json.chat && activePhoneKey === phoneKey) {
@@ -2594,7 +2594,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     toggleBotBtn.addEventListener('click', async () => {
       if (!activeChatDetail) return;
       const nextPaused = !activeChatDetail.bot_paused;
-      const res = await fetch('wa-inbox.php?api=toggle_bot', {
+      const res = await fetch('./dashboard?api=toggle_bot', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone_key: activePhoneKey, paused: nextPaused }),
       });
@@ -2615,7 +2615,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       sendBtn.disabled = true;
       sendStatus.textContent = '';
       try {
-        const res = await fetch('wa-inbox.php?api=send', {
+        const res = await fetch('./dashboard?api=send', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ phone_key: activePhoneKey, text }),
         });
@@ -2642,7 +2642,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
     async function fetchChats() {
       try {
-        const res = await fetch('wa-inbox.php?api=chats', { cache: 'no-store' });
+        const res = await fetch('./dashboard?api=chats', { cache: 'no-store' });
         if (res.status === 401) { window.location.reload(); return; }
         const json = await res.json();
         if (json.ok) {
@@ -2658,7 +2658,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     // ==================== WORKFLOWS & GOOGLE-FORMS FLOW BUILDER ====================
     async function fetchWorkflows() {
       try {
-        const res = await fetch('wa-inbox.php?api=workflows', { cache: 'no-store' });
+        const res = await fetch('./dashboard?api=workflows', { cache: 'no-store' });
         const json = await res.json();
         if (json.ok) {
           allWorkflows = json.workflows || [];
@@ -3457,7 +3457,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         }
       }
 
-      const res = await fetch('wa-inbox.php?api=save_workflow', {
+      const res = await fetch('./dashboard?api=save_workflow', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ workflow: editingWorkflow }),
       });
@@ -3474,7 +3474,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     };
 
     window.toggleWfEnabled = async (id, enabled) => {
-      const res = await fetch('wa-inbox.php?api=toggle_workflow', {
+      const res = await fetch('./dashboard?api=toggle_workflow', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, mode: 'enabled', enabled }),
       });
@@ -3483,7 +3483,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     };
 
     window.setDefaultWf = async (id) => {
-      const res = await fetch('wa-inbox.php?api=toggle_workflow', {
+      const res = await fetch('./dashboard?api=toggle_workflow', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, mode: 'set_default' }),
       });
@@ -3492,7 +3492,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     };
 
     window.duplicateWf = async (id) => {
-      const res = await fetch('wa-inbox.php?api=duplicate_workflow', {
+      const res = await fetch('./dashboard?api=duplicate_workflow', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id }),
       });
@@ -3502,7 +3502,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
     window.deleteWf = async (id) => {
       if (!confirm('Delete this workflow? Existing chat logs will remain safe.')) return;
-      const res = await fetch('wa-inbox.php?api=delete_workflow', {
+      const res = await fetch('./dashboard?api=delete_workflow', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id }),
       });
@@ -3515,7 +3515,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       const statusEl = document.getElementById('ibStatusMsg');
       statusEl.textContent = 'Checking live WhatsApp settings...';
       try {
-        const res = await fetch('wa-inbox.php?api=get_ice_breakers');
+        const res = await fetch('./dashboard?api=get_ice_breakers');
         const json = await res.json();
         const cfg = json.data?.conversational_automation;
         if (cfg) {
@@ -3538,7 +3538,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       statusEl.textContent = 'Saving to Meta WhatsApp Cloud API...';
       const prompts = [1, 2, 3, 4].map(i => document.getElementById(`ibPrompt${i}`).value.trim()).filter(Boolean);
       const enable_welcome = document.getElementById('ibWelcomeCheck').checked;
-      const res = await fetch('wa-inbox.php?api=set_ice_breakers', {
+      const res = await fetch('./dashboard?api=set_ice_breakers', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompts, enable_welcome }),
       });
@@ -3553,7 +3553,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
     window.loadAlertSettings = async () => {
       try {
-        const res = await fetch('wa-inbox.php?api=alert_settings', { cache: 'no-store' });
+        const res = await fetch('./dashboard?api=alert_settings', { cache: 'no-store' });
         const json = await res.json();
         if (json.ok && json.settings) {
           document.getElementById('alertAdminPhone').value = json.settings.admin_phone || '';
@@ -3576,7 +3576,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       fd.append('smtp_user', document.getElementById('smtpUserInput').value.trim());
       const sp = document.getElementById('smtpPassInput').value;
       if (sp) fd.append('smtp_pass', sp);
-      await fetch('wa-inbox.php?api=save_branding', { method: 'POST', body: fd });
+      await fetch('./dashboard?api=save_branding', { method: 'POST', body: fd });
 
       const payload = {
         admin_phone: document.getElementById('alertAdminPhone').value.trim(),
@@ -3584,7 +3584,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         notify_on_booking: document.getElementById('alertBookingCheck').checked,
         pause_at_limit: document.getElementById('alertPauseCheck').checked,
       };
-      const res = await fetch('wa-inbox.php?api=save_alert_settings', {
+      const res = await fetch('./dashboard?api=save_alert_settings', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
@@ -3611,7 +3611,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       fd.append('smtp_user', document.getElementById('smtpUserInput').value.trim());
       const sp = document.getElementById('smtpPassInput').value;
       if (sp) fd.append('smtp_pass', sp);
-      await fetch('wa-inbox.php?api=save_branding', { method: 'POST', body: fd });
+      await fetch('./dashboard?api=save_branding', { method: 'POST', body: fd });
 
       const payload = {
         admin_phone: document.getElementById('alertAdminPhone').value.trim(),
@@ -3619,7 +3619,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         notify_on_booking: document.getElementById('alertBookingCheck').checked,
         pause_at_limit: document.getElementById('alertPauseCheck').checked,
       };
-      const res = await fetch('wa-inbox.php?api=test_alert', {
+      const res = await fetch('./dashboard?api=test_alert', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
@@ -3630,7 +3630,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
     window.loadAdminSettings = async () => {
       try {
-        const res = await fetch('wa-inbox.php?api=admin_settings', { cache: 'no-store' });
+        const res = await fetch('./dashboard?api=admin_settings', { cache: 'no-store' });
         const json = await res.json();
         if (json.ok && json.brand) {
           brandConfig = { ...brandConfig, ...json.brand };
@@ -3667,7 +3667,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
     window.copyAppsScriptCodeUI = async () => {
       try {
-        const res = await fetch('wa-inbox.php?api=apps_script_code', { cache: 'no-store' });
+        const res = await fetch('./dashboard?api=apps_script_code', { cache: 'no-store' });
         const json = await res.json();
         if (json.ok && json.code) {
           await navigator.clipboard.writeText(json.code);
@@ -3687,7 +3687,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       statusEl.style.color = 'var(--muted)';
       statusEl.textContent = 'Saving & testing Google Sheet, Calendar, Meet & Email connection...';
       try {
-        const res = await fetch('wa-inbox.php?api=test_google_script', {
+        const res = await fetch('./dashboard?api=test_google_script', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ google_script_url: urlVal, calendar_email: calVal }),
@@ -3726,7 +3726,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       if (fileInp && fileInp.files && fileInp.files[0]) {
         fd.append('logo', fileInp.files[0]);
       }
-      const res = await fetch('wa-inbox.php?api=save_branding', { method: 'POST', body: fd });
+      const res = await fetch('./dashboard?api=save_branding', { method: 'POST', body: fd });
       const json = await res.json();
       if (json.ok) {
         if (fileInp) fileInp.value = '';
@@ -3757,7 +3757,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       fd.append('sender_name', document.getElementById('brandSenderName').value.trim());
       fd.append('sender_email', document.getElementById('brandSenderEmail').value.trim());
       fd.append('reset_logo', '1');
-      const res = await fetch('wa-inbox.php?api=save_branding', { method: 'POST', body: fd });
+      const res = await fetch('./dashboard?api=save_branding', { method: 'POST', body: fd });
       const json = await res.json();
       if (json.ok && json.logo_url) {
         document.getElementById('sidebarBrandLogo').src = json.logo_url;
@@ -3775,7 +3775,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         new_password: document.getElementById('pwdNewInput').value,
         confirm_password: document.getElementById('pwdConfirmInput').value,
       };
-      const res = await fetch('wa-inbox.php?api=change_password', {
+      const res = await fetch('./dashboard?api=change_password', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
@@ -3842,7 +3842,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
     window.loadRemindersStatus = async () => {
       try {
-        const res = await fetch('wa-inbox.php?api=reminders_status', { cache: 'no-store' });
+        const res = await fetch('./dashboard?api=reminders_status', { cache: 'no-store' });
         const json = await res.json();
         if (json.ok) renderRemindersQueue(json);
       } catch {}
@@ -3852,7 +3852,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       const healthEl = document.getElementById('reminderEngineHealth');
       if (healthEl) healthEl.textContent = forceBookingId ? 'Sending reminder now...' : 'Running due reminders check...';
       try {
-        const res = await fetch('wa-inbox.php?api=run_reminders', {
+        const res = await fetch('./dashboard?api=run_reminders', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ booking_id: forceBookingId || '' }),
@@ -3881,7 +3881,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       const resetUsage = !!document.getElementById('clearUsageCheck')?.checked;
       if (statusEl) { statusEl.style.color = 'var(--muted)'; statusEl.textContent = 'Clearing stored chats & bookings...'; }
       try {
-        const res = await fetch('wa-inbox.php?api=clear_all_chats', {
+        const res = await fetch('./dashboard?api=clear_all_chats', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ reset_usage: resetUsage }),
