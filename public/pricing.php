@@ -989,30 +989,6 @@ $waPhone = defined('WA_PHONE_DISPLAY') ? WA_PHONE_DISPLAY : '917904449342';
 
     </div>
 
-    <!-- 0% Meta Markup Competitive Advantage Callout -->
-    <div class="zero-markup-card">
-      <div>
-        <h3>Zero Per-Message Markup — Pay Direct Meta Cloud API Rates</h3>
-        <p>
-          Unlike Wati, Interakt, or AiSensy that add 15%–35% markup on every WhatsApp message, <strong><?= htmlspecialchars($appName) ?></strong> connects straight to your Official Meta WhatsApp Cloud API. Your first 1,000 service replies every month and all 72-hour Click-to-WhatsApp Ad chats cost <strong>₹0</strong>.
-        </p>
-      </div>
-      <div class="meta-rates-grid">
-        <div class="meta-rate-pill">
-          <strong data-meta-free1>₹0 FREE</strong>
-          <span>1,000 Service Msgs / mo</span>
-        </div>
-        <div class="meta-rate-pill">
-          <strong data-meta-free2>₹0 FREE</strong>
-          <span>72h Ad Click Chats</span>
-        </div>
-        <div class="meta-rate-pill">
-          <strong data-meta-rate>₹0.115</strong>
-          <span>Direct Meta Utility Rate</span>
-        </div>
-      </div>
-    </div>
-
     <!-- Detailed Feature Comparison Matrix -->
     <section class="section-block">
       <div class="section-head">
@@ -1300,12 +1276,6 @@ $waPhone = defined('WA_PHONE_DISPLAY') ? WA_PHONE_DISPLAY : '917904449342';
       document.getElementById('btnYearly').classList.toggle('active', currentBilling === 'yearly');
       document.getElementById('btnInr').classList.toggle('active', currentCurrency === 'INR');
       document.getElementById('btnUsd').classList.toggle('active', currentCurrency === 'USD');
-      const f1 = document.querySelector('[data-meta-free1]');
-      const f2 = document.querySelector('[data-meta-free2]');
-      const mr = document.querySelector('[data-meta-rate]');
-      if (f1) f1.textContent = cfg.symbol + '0 FREE';
-      if (f2) f2.textContent = cfg.symbol + '0 FREE';
-      if (mr) mr.textContent = currentCurrency === 'INR' ? '₹0.115' : '0% Markup';
     }
 
     window.setBilling = function(mode) {
