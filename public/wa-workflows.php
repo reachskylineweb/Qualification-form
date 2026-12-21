@@ -66,9 +66,9 @@ function getDefaultQualificationWorkflow() {
             ],
             [
                 'id' => 'end_meet',
-                'title' => 'Final: We Will Meet in the Meet',
+                'title' => 'Closing Confirmation Message',
                 'type' => 'complete',
-                'message' => "Thank you, *{first_name}*! 🙌\n\n📅 *Your Slot:* {last_answer}\n\nYour 1-on-1 appointment is confirmed on our calendar — *we will meet in the meet!* 🚀",
+                'message' => "Thank you, *{first_name}*! 🙌\n\n📅 *Your Slot:* {booked_slot}\n\nYour 1-on-1 appointment is confirmed on our calendar — *we will meet in the meet!* 🚀",
                 'cta_label' => '',
                 'cta_url' => '',
                 'include_social' => true,
@@ -175,10 +175,33 @@ function getWorkflowStepById($workflow, $stepId) {
     return null;
 }
 
+function matchesWorkflowTriggerKeyword($workflows, $userText) {
+    $lowerText = strtolower(trim((string)$userText));
+    if ($lowerText === '') return false;
+
+    foreach ($workflows as $wf) {
+        if (empty($wf['enabled'])) continue;
+        foreach (($wf['keywords'] ?? []) as $kw) {
+            $kwLower = strtolower(trim((string)$kw));
+            if ($kwLower === '') continue;
+            if ($lowerText === $kwLower) return true;
+            if (strlen($kwLower) <= 3) {
+                if (preg_match('/^' . preg_quote($kwLower, '/') . '($|\s|[!,.?])/i', $lowerText)) {
+                    return true;
+                }
+            } elseif (preg_match('/(^|\s)' . preg_quote($kwLower, '/') . '($|\s|[!,.?])/i', $lowerText)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 function getNextWorkflowStepId($workflow, $currentStepId, $overrideNextId = '') {
     if ($overrideNextId !== '') {
-        $found = getWorkflowStepById($workflow, $overrideNextId);
-        if ($found) return $overrideNextId;
+        if ($overrideNextId === 'completed' || getWorkflowStepById($workflow, $overrideNextId)) {
+            return $overrideNextId;
+        }
     }
 
     $steps = $workflow['steps'] ?? [];

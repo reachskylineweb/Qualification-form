@@ -358,6 +358,7 @@ if (!function_exists('sendReminderMetaApi')) {
     function sendReminderMetaApi($phoneNumberId, $payload) {
         $url = 'https://graph.facebook.com/' . WA_GRAPH_VERSION . '/' . $phoneNumberId . '/messages';
         $ch = curl_init($url);
+        applyCurlSslCompat($ch);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_POST, true);
         curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));

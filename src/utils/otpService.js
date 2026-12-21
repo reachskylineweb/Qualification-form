@@ -1,6 +1,6 @@
 export const GOOGLE_SCRIPT_URL =
   import.meta.env.VITE_OTP_WEBHOOK_URL ||
-  'https://script.google.com/macros/s/AKfycbzjth78Lv6IjzgOBdlELbS3LnWMGKlY6rSzIoUjpRV7t-wSqekiDpyJOHM_eVOno9Tfng/exec';
+  'https://script.google.com/macros/s/AKfycbydePgq3S00wt5SL5NFb7Lm99ZzSzopiD_p-Tl3o7FGbK4PWQIs61vWQWRTdKNmRFeg/exec';
 
 // WhatsScale Live Credentials
 export const WHATSSCALE_API_KEY =

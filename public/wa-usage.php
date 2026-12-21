@@ -17,8 +17,16 @@ define('WA_MONTHLY_FREE_LIMIT', 1000);
 function getBrandSettings() {
     $defaults = [
         'app_name' => 'ReachSkyline Booking',
+        'business_name' => 'Reach Skyline',
         'sender_name' => 'ReachSkyline Booking',
         'sender_email' => 'booking@reachskyline.com',
+        'website_url' => 'https://reachskyline.com/',
+        'instagram_url' => 'https://www.instagram.com/reachskyline',
+        'linkedin_url' => 'https://in.linkedin.com/company/reach-skyline',
+        'facebook_url' => 'https://www.facebook.com/reachskylinedigital/',
+        'youtube_url' => 'https://youtube.com/@reachskyline',
+        'google_script_url' => '',
+        'calendar_email' => '',
         'logo_file' => '',
         'password_hash' => '',
         'smtp_host' => '',
@@ -31,10 +39,19 @@ function getBrandSettings() {
     }
     $data = json_decode(@file_get_contents(WA_BRAND_SETTINGS_FILE), true);
     if (!is_array($data)) return $defaults;
+    $appName = trim((string)($data['app_name'] ?? '')) ?: 'ReachSkyline Booking';
     return [
-        'app_name' => trim((string)($data['app_name'] ?? '')) ?: 'ReachSkyline Booking',
-        'sender_name' => trim((string)($data['sender_name'] ?? '')) ?: 'ReachSkyline Booking',
+        'app_name' => $appName,
+        'business_name' => trim((string)($data['business_name'] ?? '')) ?: $appName,
+        'sender_name' => trim((string)($data['sender_name'] ?? '')) ?: $appName,
         'sender_email' => trim((string)($data['sender_email'] ?? '')) ?: 'booking@reachskyline.com',
+        'website_url' => array_key_exists('website_url', $data) ? trim((string)$data['website_url']) : $defaults['website_url'],
+        'instagram_url' => array_key_exists('instagram_url', $data) ? trim((string)$data['instagram_url']) : $defaults['instagram_url'],
+        'linkedin_url' => array_key_exists('linkedin_url', $data) ? trim((string)$data['linkedin_url']) : $defaults['linkedin_url'],
+        'facebook_url' => array_key_exists('facebook_url', $data) ? trim((string)$data['facebook_url']) : $defaults['facebook_url'],
+        'youtube_url' => array_key_exists('youtube_url', $data) ? trim((string)$data['youtube_url']) : $defaults['youtube_url'],
+        'google_script_url' => trim((string)($data['google_script_url'] ?? '')),
+        'calendar_email' => trim((string)($data['calendar_email'] ?? '')),
         'logo_file' => basename((string)($data['logo_file'] ?? '')),
         'password_hash' => (string)($data['password_hash'] ?? ''),
         'smtp_host' => trim((string)($data['smtp_host'] ?? '')),
@@ -46,7 +63,13 @@ function getBrandSettings() {
 
 function saveBrandSettings($patch) {
     $current = getBrandSettings();
-    foreach (['app_name', 'sender_name', 'sender_email', 'logo_file', 'password_hash', 'smtp_host', 'smtp_user'] as $k) {
+    $textKeys = [
+        'app_name', 'business_name', 'sender_name', 'sender_email',
+        'website_url', 'instagram_url', 'linkedin_url', 'facebook_url', 'youtube_url',
+        'google_script_url', 'calendar_email',
+        'logo_file', 'password_hash', 'smtp_host', 'smtp_user',
+    ];
+    foreach ($textKeys as $k) {
         if (array_key_exists($k, $patch)) {
             $current[$k] = $k === 'logo_file' ? basename((string)$patch[$k]) : trim((string)$patch[$k]);
         }
@@ -58,6 +81,7 @@ function saveBrandSettings($patch) {
         $current['smtp_pass'] = (string)$patch['smtp_pass'];
     }
     if ($current['app_name'] === '') $current['app_name'] = 'ReachSkyline Booking';
+    if ($current['business_name'] === '') $current['business_name'] = $current['app_name'];
     if ($current['sender_name'] === '') $current['sender_name'] = $current['app_name'];
     if ($current['sender_email'] === '' || !filter_var($current['sender_email'], FILTER_VALIDATE_EMAIL)) {
         $current['sender_email'] = 'booking@reachskyline.com';
@@ -65,6 +89,28 @@ function saveBrandSettings($patch) {
     $current['updated_at'] = time();
     @file_put_contents(WA_BRAND_SETTINGS_FILE, json_encode($current, JSON_PRETTY_PRINT), LOCK_EX);
     return $current;
+}
+
+function buildBrandSocialLinksText($brand = null) {
+    $b = is_array($brand) ? $brand : getBrandSettings();
+    $lines = [];
+    if (!empty($b['website_url']))   $lines[] = "🌐 Website: " . $b['website_url'];
+    if (!empty($b['instagram_url'])) $lines[] = "📸 Instagram: " . $b['instagram_url'];
+    if (!empty($b['linkedin_url']))  $lines[] = "💼 LinkedIn: " . $b['linkedin_url'];
+    if (!empty($b['facebook_url']))  $lines[] = "📘 Facebook: " . $b['facebook_url'];
+    if (!empty($b['youtube_url']))   $lines[] = "▶️ YouTube: " . $b['youtube_url'];
+    return implode("\n", $lines);
+}
+
+function getActiveGoogleScriptUrl() {
+    $brand = getBrandSettings();
+    $custom = trim((string)($brand['google_script_url'] ?? ''));
+    return $custom !== '' ? $custom : GOOGLE_SCRIPT_URL;
+}
+
+function getActiveCalendarEmail() {
+    $brand = getBrandSettings();
+    return trim((string)($brand['calendar_email'] ?? ''));
 }
 
 function verifyAdminPassword($inputPassword) {
@@ -280,6 +326,8 @@ function sendBrandedHtmlEmail($toEmail, $subject, $htmlBody, $plainTextBody = ''
         ? ('=?UTF-8?B?' . base64_encode($asciiSubject) . '?=')
         : $asciiSubject;
 
+    $plainBody = trim((string)$plainTextBody) !== '' ? trim((string)$plainTextBody) : toPlainEmailText($htmlBody);
+
     // 1. Use authenticated SMTP if configured (100% Gmail/cPanel Inbox delivery with rich HTML)
     if (!empty($brand['smtp_host']) && !empty($brand['smtp_user']) && !empty($brand['smtp_pass'])) {
         $smtpErr = '';
@@ -290,7 +338,20 @@ function sendBrandedHtmlEmail($toEmail, $subject, $htmlBody, $plainTextBody = ''
         $GLOBALS['WA_LAST_MAIL_ERROR'] = 'SMTP: ' . $smtpErr;
     }
 
-    // 2. Shared cPanel PHP mail(): use Linux LF (\n) headers + clean text/plain + server sender
+    // 2. Direct Google Apps Script Gmail Delivery (0% Spam — sends directly from your authorized Google Workspace Account!)
+    $activeScriptUrl = getActiveGoogleScriptUrl();
+    if ($activeScriptUrl !== '') {
+        $gsErr = '';
+        if (sendViaGoogleAppsScript($activeScriptUrl, $fromName, $fromEmail, $toEmail, $asciiSubject, $htmlBody, $plainBody, $gsErr)) {
+            $GLOBALS['WA_LAST_MAIL_MODE'] = 'Google Account Direct (0% Spam)';
+            return true;
+        }
+        if ($GLOBALS['WA_LAST_MAIL_ERROR'] === '' && $gsErr !== '') {
+            $GLOBALS['WA_LAST_MAIL_ERROR'] = 'Google Script Mail: ' . $gsErr;
+        }
+    }
+
+    // 3. Shared cPanel PHP mail(): use Linux LF (\n) headers + clean text/plain + server sender
     // Matches the exact format accepted into Gmail Inbox by peace.herosite.pro without CRLF/HTML/Reply-To drops.
     $sysUser = function_exists('get_current_user') ? preg_replace('/[^a-zA-Z0-9._-]/', '', (string)@get_current_user()) : '';
     $srvHost = function_exists('gethostname') ? trim((string)@gethostname()) : '';
@@ -298,7 +359,6 @@ function sendBrandedHtmlEmail($toEmail, $subject, $htmlBody, $plainTextBody = ''
         ? "{$sysUser}@{$srvHost}"
         : '';
 
-    $plainBody = trim((string)$plainTextBody) !== '' ? trim((string)$plainTextBody) : toPlainEmailText($htmlBody);
     $eol = (stripos(PHP_OS, 'WIN') === 0) ? "\r\n" : "\n";
     $headers = ($serverFromAddr !== '' ? "From: {$serverFromAddr}{$eol}" : '')
         . "Content-Type: text/plain; charset=UTF-8{$eol}";
@@ -312,6 +372,42 @@ function sendBrandedHtmlEmail($toEmail, $subject, $htmlBody, $plainTextBody = ''
     if ($GLOBALS['WA_LAST_MAIL_ERROR'] === '' && !empty($lastErr['message'])) {
         $GLOBALS['WA_LAST_MAIL_ERROR'] = $lastErr['message'];
     }
+    return false;
+}
+
+function sendViaGoogleAppsScript($scriptUrl, $fromName, $fromEmail, $toEmail, $subject, $htmlBody, $plainBody, &$errOut) {
+    $ch = curl_init($scriptUrl);
+    applyCurlSslCompat($ch);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_POST, true);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([
+        'action' => 'SEND_EMAIL',
+        'to' => $toEmail,
+        'subject' => $subject,
+        'htmlBody' => $htmlBody,
+        'plainBody' => $plainBody,
+        'fromName' => $fromName,
+        'replyTo' => filter_var($fromEmail, FILTER_VALIDATE_EMAIL) ? $fromEmail : '',
+    ]));
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+    curl_setopt($ch, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 10);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: text/plain;charset=utf-8']);
+    $res = curl_exec($ch);
+    $curlErr = curl_error($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($res === false) {
+        $errOut = $curlErr ?: 'Request failed';
+        return false;
+    }
+    $parsed = json_decode($res, true);
+    if ($code >= 200 && $code < 300 && !empty($parsed['ok']) && !empty($parsed['emailSent'])) {
+        return true;
+    }
+    $errOut = $parsed['error'] ?? ('Unexpected response HTTP ' . $code);
     return false;
 }
 
@@ -434,6 +530,7 @@ function sendTestAlertsNow($phoneNumberId = WA_PHONE_NUMBER_ID) {
 function sendUsageAlertWhatsApp($phoneNumberId, $toPhone, $text) {
     $url = 'https://graph.facebook.com/' . WA_GRAPH_VERSION . '/' . $phoneNumberId . '/messages';
     $ch = curl_init($url);
+    applyCurlSslCompat($ch);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_POST, true);
     curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode([

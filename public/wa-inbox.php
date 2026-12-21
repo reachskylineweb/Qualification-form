@@ -314,8 +314,12 @@ if (isset($_GET['api'])) {
             $wfId = 'wf_' . time() . '_' . substr(md5($wf['name']), 0, 5);
         }
 
-        $cleanSteps = [];
+        $questionSteps = [];
+        $closingStep = null;
+        $usedCustomSaveKeys = [];
+        $hasCalendarStep = false;
         $rawSteps = is_array($wf['steps'] ?? null) ? $wf['steps'] : [];
+
         foreach ($rawSteps as $idx => $s) {
             $sId = preg_replace('/[^a-zA-Z0-9_]/', '_', trim((string)($s['id'] ?? '')));
             if ($sId === '') $sId = 'step_' . ($idx + 1) . '_' . substr(md5(uniqid('', true)), 0, 4);
@@ -323,38 +327,71 @@ if (isset($_GET['api'])) {
                 ? $s['type']
                 : 'text';
 
+            if ($sType === 'calendar_slot') {
+                $hasCalendarStep = true;
+            }
+
             $cleanOpts = [];
             if ($sType === 'buttons' || $sType === 'list' || $sType === 'multi') {
                 foreach (($s['options'] ?? []) as $oIdx => $o) {
+                    $oTitle = trim((string)($o['title'] ?? ''));
+                    if ($oTitle === '') continue;
                     $oId = preg_replace('/[^a-zA-Z0-9_]/', '_', trim((string)($o['id'] ?? '')));
                     if ($oId === '') $oId = $sId . '_opt_' . ($oIdx + 1);
                     $cleanOpts[] = [
                         'id' => $oId,
-                        'title' => trim((string)($o['title'] ?? 'Option')),
+                        'title' => $oTitle,
                         'desc' => trim((string)($o['desc'] ?? '')),
-                        'value' => trim((string)($o['value'] ?? $o['title'] ?? 'Option')),
+                        'value' => trim((string)($o['value'] ?? $oTitle)) ?: $oTitle,
                         'reaction' => trim((string)($o['reaction'] ?? '')),
-                        'next_step' => trim((string)($o['next_step'] ?? '')),
+                        'next_step' => ($o['next_step'] ?? '') === $sId ? '' : trim((string)($o['next_step'] ?? '')),
                     ];
                 }
             }
 
-            $cleanSteps[] = [
+            $saveTo = trim((string)($s['save_to'] ?? ('qualification.' . $sId)));
+            if ($sType === 'calendar_slot') {
+                $saveTo = 'qualification.appointment_slot';
+            } elseif ($sType !== 'complete' && strpos($saveTo, 'profile.') !== 0) {
+                if ($saveTo === '' || isset($usedCustomSaveKeys[$saveTo])) {
+                    $saveTo = 'qualification.' . $sId;
+                }
+                $usedCustomSaveKeys[$saveTo] = true;
+            }
+
+            $nextStep = trim((string)($s['next_step'] ?? ''));
+            if ($nextStep === $sId) $nextStep = '';
+
+            $normalized = [
                 'id' => $sId,
-                'title' => trim((string)($s['title'] ?? ('Step ' . ($idx + 1)))),
+                'title' => trim((string)($s['title'] ?? ($sType === 'complete' ? 'Closing Message' : ('Step ' . ($idx + 1))))),
                 'type' => $sType,
-                'save_to' => trim((string)($s['save_to'] ?? ('qualification.' . $sId))),
+                'save_to' => $saveTo,
                 'min_length' => max(1, (int)($s['min_length'] ?? 2)),
                 'message' => trim((string)($s['message'] ?? '')),
                 'reaction' => trim((string)($s['reaction'] ?? '')),
                 'button_label' => trim((string)($s['button_label'] ?? 'Choose Option')),
                 'section_title' => trim((string)($s['section_title'] ?? 'Options')),
                 'options' => $cleanOpts,
-                'next_step' => trim((string)($s['next_step'] ?? '')),
+                'next_step' => $nextStep,
                 'cta_label' => trim((string)($s['cta_label'] ?? '')),
                 'cta_url' => trim((string)($s['cta_url'] ?? '')),
                 'include_social' => !empty($s['include_social']),
             ];
+
+            if ($sType === 'complete') {
+                // Keep at most ONE Closing Message, always placed at the end of the flow
+                if ($closingStep === null) {
+                    $closingStep = $normalized;
+                }
+            } else {
+                $questionSteps[] = $normalized;
+            }
+        }
+
+        $cleanSteps = $questionSteps;
+        if ($closingStep !== null) {
+            $cleanSteps[] = $closingStep;
         }
 
         $isDefault = !empty($wf['is_default']);
@@ -374,7 +411,7 @@ if (isset($_GET['api'])) {
             'description' => trim((string)($wf['description'] ?? '')),
             'enabled' => !isset($wf['enabled']) || !empty($wf['enabled']),
             'is_default' => $isDefault,
-            'reminder_enabled' => !empty($wf['reminder_enabled']),
+            'reminder_enabled' => $hasCalendarStep && !empty($wf['reminder_enabled']),
             'reminder_minutes' => max(5, min(10080, (int)($wf['reminder_minutes'] ?? 60))),
             'keywords' => $cleanKeywords,
             'ad_ids' => $cleanAdIds,
@@ -419,7 +456,8 @@ if (isset($_GET['api'])) {
         if ($cleanTabName === '') $cleanTabName = 'Qualification Funnel';
         $sheetTab = 'WA - ' . mb_substr($cleanTabName, 0, 85, 'UTF-8');
 
-        $chSchema = curl_init(GOOGLE_SCRIPT_URL);
+        $chSchema = curl_init(getActiveGoogleScriptUrl());
+        applyCurlSslCompat($chSchema);
         curl_setopt($chSchema, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($chSchema, CURLOPT_POST, true);
         curl_setopt($chSchema, CURLOPT_POSTFIELDS, json_encode([
@@ -637,14 +675,18 @@ if (isset($_GET['api'])) {
     }
 
     if ($apiAction === 'save_branding' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-        $patch = [
-            'app_name' => trim((string)($_POST['app_name'] ?? 'ReachSkyline Booking')),
-            'sender_name' => trim((string)($_POST['sender_name'] ?? 'ReachSkyline Booking')),
-            'sender_email' => trim((string)($_POST['sender_email'] ?? 'booking@reachskyline.com')),
-        ];
-        if (isset($_POST['smtp_host'])) $patch['smtp_host'] = trim((string)$_POST['smtp_host']);
+        $patch = [];
+        foreach ([
+            'app_name', 'business_name', 'sender_name', 'sender_email',
+            'website_url', 'instagram_url', 'linkedin_url', 'facebook_url', 'youtube_url',
+            'google_script_url', 'calendar_email',
+            'smtp_host', 'smtp_user',
+        ] as $fieldKey) {
+            if (isset($_POST[$fieldKey])) {
+                $patch[$fieldKey] = trim((string)$_POST[$fieldKey]);
+            }
+        }
         if (isset($_POST['smtp_port'])) $patch['smtp_port'] = (int)$_POST['smtp_port'];
-        if (isset($_POST['smtp_user'])) $patch['smtp_user'] = trim((string)$_POST['smtp_user']);
         if (isset($_POST['smtp_pass']) && trim((string)$_POST['smtp_pass']) !== '') {
             $patch['smtp_pass'] = (string)$_POST['smtp_pass'];
         }
@@ -681,6 +723,60 @@ if (isset($_GET['api'])) {
         $saved['smtp_pass_set'] = !empty($saved['smtp_pass']);
         unset($saved['password_hash'], $saved['smtp_pass']);
         echo json_encode(['ok' => true, 'brand' => $saved, 'logo_url' => getBrandLogoUrlPath()]);
+        exit;
+    }
+
+    if ($apiAction === 'apps_script_code') {
+        $gsCandidates = [
+            __DIR__ . '/google-apps-script-multi-tab.gs',
+            dirname(__DIR__) . '/google-apps-script-multi-tab.gs',
+        ];
+        $code = '';
+        foreach ($gsCandidates as $cand) {
+            if (file_exists($cand)) {
+                $code = (string)@file_get_contents($cand);
+                if ($code !== '') break;
+            }
+        }
+        echo json_encode(['ok' => $code !== '', 'code' => $code]);
+        exit;
+    }
+
+    if ($apiAction === 'test_google_script' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $scriptUrl = trim((string)($input['google_script_url'] ?? ''));
+        $calEmail = trim((string)($input['calendar_email'] ?? ''));
+        if ($scriptUrl === '' || strpos($scriptUrl, 'script.google.com/macros/s/') === false) {
+            echo json_encode(['ok' => false, 'error' => 'Paste a valid Google Apps Script Web App URL (ending in /exec)']);
+            exit;
+        }
+        saveBrandSettings([
+            'google_script_url' => $scriptUrl,
+            'calendar_email' => $calEmail,
+        ]);
+        $pingUrl = $scriptUrl . (strpos($scriptUrl, '?') === false ? '?' : '&') . 'action=PING_STATUS'
+            . ($calEmail !== '' ? ('&calendarId=' . rawurlencode($calEmail)) : '');
+        $ch = curl_init($pingUrl);
+        applyCurlSslCompat($ch);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+        curl_setopt($ch, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 10);
+        $res = curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $cErr = curl_error($ch);
+        curl_close($ch);
+
+        $parsed = $res ? json_decode($res, true) : null;
+        if ($code >= 200 && $code < 300 && is_array($parsed) && !empty($parsed['ok'])) {
+            echo json_encode(['ok' => true, 'info' => $parsed]);
+        } else {
+            echo json_encode([
+                'ok' => false,
+                'error' => $parsed['error'] ?? ($cErr ?: ('HTTP ' . $code . ' — make sure Who has access is set to "Anyone"')),
+            ]);
+        }
         exit;
     }
 
@@ -738,6 +834,7 @@ function sendManualWhatsAppMessage($phoneNumberId, $to, $text) {
 
 function callGraphApiRaw($url, $method = 'GET', $body = null) {
     $ch = curl_init($url);
+    applyCurlSslCompat($ch);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
     curl_setopt($ch, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
@@ -1212,6 +1309,9 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         </button>
       </div>
       <button type="submit">Sign In to Dashboard</button>
+      <div style="margin-top:14px;">
+        <a href="pricing.php" style="font-size:12.5px;color:var(--primary);font-weight:600;text-decoration:none;">View SaaS Pricing &amp; Plans →</a>
+      </div>
     </form>
   </div>
   <script>
@@ -1295,6 +1395,13 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
             <span class="sb-hide">Admin Settings</span>
           </span>
         </button>
+
+        <a href="pricing.php" target="_blank" class="sb-item" style="text-decoration:none;">
+          <span class="sb-item-left">
+            <span class="sb-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></span>
+            <span class="sb-hide">Pricing Page ↗</span>
+          </span>
+        </a>
       </nav>
 
       <div class="sb-footer">
@@ -1463,7 +1570,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
           <section class="main">
             <div class="empty-state" id="emptyState">
-              <div class="login-logo-box" style="width:48px;height:48px;border-radius:12px;margin-bottom:4px;"><img src="./logo.png" alt="Reach Skyline" style="height:28px;" /></div>
+              <div class="login-logo-box" style="width:48px;height:48px;border-radius:12px;margin-bottom:4px;"><img id="emptyInboxLogo" src="<?= htmlspecialchars($brandLogoUrl) ?>" alt="<?= htmlspecialchars($brandCfg['app_name']) ?>" style="height:28px;" /></div>
               <h2 style="color:var(--text);font-size:17px;">Select a Conversation</h2>
               <p style="max-width:340px;font-size:13px;">Choose any customer on the left to inspect their WhatsApp bot answers, pause automation, or send a manual reply.</p>
             </div>
@@ -1546,7 +1653,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         </div>
       </div>
 
-      <!-- TAB 4: GOOGLE-FORMS STYLE VISUAL FLOW BUILDER -->
+      <!-- TAB 4: SAAS WHATSAPP VISUAL FLOW BUILDER -->
       <div class="view-panel" id="panel-editor">
         <div class="studio-scroll">
           <div class="studio-container">
@@ -1555,11 +1662,11 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 <button type="button" class="btn-outline" onclick="switchTab('workflows')">← Back to Flows</button>
                 <div>
                   <div style="font-weight:700;font-size:15px;" id="editorHeading">Flow Builder</div>
-                  <div style="font-size:11.5px;color:var(--muted);">Edit questions just like Google Forms — saves live immediately</div>
+                  <div style="font-size:11.5px;color:var(--muted);">Visual WhatsApp Chatbot Builder — publishes live immediately</div>
                 </div>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button type="button" class="btn-outline" onclick="addEditorStep('buttons')">+ Add Question</button>
+                <button type="button" class="btn-outline" onclick="addEditorStep('buttons')">+ Add Step</button>
                 <button type="button" class="btn-primary" id="saveWfBtn" onclick="saveCurrentWorkflow()">Save &amp; Publish Live</button>
               </div>
             </div>
@@ -1567,16 +1674,16 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
             <div class="editor-split">
               <div>
                 <div class="gf-header-card">
-                  <input type="text" id="wfNameInput" class="gf-title-input" placeholder="Untitled WhatsApp Workflow" oninput="syncMetaAndPreview()" />
-                  <input type="text" id="wfDescInput" class="gf-desc-input" placeholder="Short description (for your team)" />
+                  <input type="text" id="wfNameInput" class="gf-title-input" placeholder="Untitled WhatsApp Flow" oninput="syncMetaAndPreview()" />
+                  <input type="text" id="wfDescInput" class="gf-desc-input" placeholder="Internal description (for your team)" />
 
                   <div class="form-grid-2" style="margin-top:8px;">
                     <div>
-                      <label class="field-label">Start Word (Trigger message from customer)</label>
-                      <input type="text" id="wfKeywordsInput" class="field-input" style="background:#fff;" placeholder="e.g. hi, audit, course" oninput="updateLiveTriggerLinkPreview()" />
+                      <label class="field-label">Trigger Keywords (Customer message that starts this flow)</label>
+                      <input type="text" id="wfKeywordsInput" class="field-input" style="background:#fff;" placeholder="e.g. hi, book, demo" oninput="updateLiveTriggerLinkPreview()" />
                     </div>
                     <div>
-                      <label class="field-label">Direct WhatsApp Link</label>
+                      <label class="field-label">Direct WhatsApp Share Link</label>
                       <div class="wf-link-box">
                         <span id="editorLiveLinkPreview">https://wa.me/917904449342?text=Hi</span>
                         <button type="button" class="btn-outline" style="padding:3px 9px;font-size:11.5px;" onclick="copyText(document.getElementById('editorLiveLinkPreview').textContent)">Copy</button>
@@ -1584,11 +1691,11 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                     </div>
                   </div>
 
-                  <div style="margin-top:12px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#f8fafc;">
+                  <div id="wfReminderCardWrap" style="margin-top:12px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#f8fafc;">
                     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
                       <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--text);cursor:pointer;">
                         <input type="checkbox" id="wfReminderEnabled" onchange="toggleWfReminderUI()" />
-                        <span>Send WhatsApp Meeting Reminder</span>
+                        <span>Send Automated WhatsApp Meeting Reminder</span>
                       </label>
                       <div id="wfReminderMinsWrap" style="display:none;align-items:center;gap:6px;flex-wrap:wrap;">
                         <span style="font-size:12px;color:var(--muted);">Remind before:</span>
@@ -1599,16 +1706,16 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                         <button type="button" class="var-chip" onclick="setReminderPreset(120)">2h</button>
                         <button type="button" class="var-chip" onclick="setReminderPreset(1440)">1 day</button>
                       </div>
-                      <span id="wfReminderOffHint" style="font-size:11.5px;color:var(--muted);">Reminder OFF (turn ON if this flow books calls)</span>
+                      <span id="wfReminderOffHint" style="font-size:11.5px;color:var(--muted);">Add a Calendar Slot step to enable reminders</span>
                     </div>
                   </div>
 
                   <div style="margin-top:10px;">
                     <button type="button" class="gf-add-opt" style="font-size:11.5px;color:var(--muted);" onclick="document.getElementById('advAdBox').style.display = document.getElementById('advAdBox').style.display === 'none' ? 'block' : 'none'">
-                      Optional: Connect Meta Ad IDs
+                      Optional: Route Specific Meta Click-to-WhatsApp Ad IDs
                     </button>
                     <div id="advAdBox" style="display:none;margin-top:6px;">
-                      <label class="field-label">Meta Ad IDs (comma-separated, optional)</label>
+                      <label class="field-label">Meta Ads Manager Ad IDs (comma-separated, optional)</label>
                       <input type="text" id="wfAdIdsInput" class="field-input" style="background:#fff;" placeholder="e.g. 120214567890..." />
                     </div>
                   </div>
@@ -1617,22 +1724,22 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 <div id="editorStepsContainer"></div>
 
                 <div class="gf-add-bar">
-                  <button type="button" class="btn-outline" onclick="addEditorStep('text')">+ Short Answer (Text)</button>
+                  <button type="button" class="btn-outline" onclick="addEditorStep('text')">+ Text Question</button>
                   <button type="button" class="btn-outline" onclick="addEditorStep('buttons')">+ Quick Buttons</button>
                   <button type="button" class="btn-outline" onclick="addEditorStep('list')">+ Dropdown List</button>
-                  <button type="button" class="btn-outline" onclick="addEditorStep('multi')">+ Multi-Select (Checkboxes)</button>
-                  <button type="button" class="btn-outline" onclick="addEditorStep('calendar_slot')">+ Google Calendar Slot</button>
-                  <button type="button" class="btn-outline" onclick="addEditorStep('complete')">+ Thank You Screen</button>
+                  <button type="button" class="btn-outline" onclick="addEditorStep('multi')">+ Multi-Select</button>
+                  <button type="button" class="btn-outline" onclick="addEditorStep('calendar_slot')">+ Calendar Slot</button>
+                  <button type="button" class="btn-outline" id="addClosingStepBtn" onclick="addEditorStep('complete')">+ Closing Message</button>
                   <button type="button" class="btn-primary" onclick="saveCurrentWorkflow()">Save &amp; Publish Live</button>
                 </div>
               </div>
 
               <div class="wa-phone-mock">
                 <div class="wa-phone-head">
-                  <img src="./logo.png" alt="Reach Skyline" />
+                  <img id="previewPhoneLogo" src="<?= htmlspecialchars($brandLogoUrl) ?>" alt="<?= htmlspecialchars($brandCfg['app_name']) ?>" />
                   <div>
-                    <div style="font-size:13px;font-weight:700;color:#fff;">Reach Skyline</div>
-                    <div style="font-size:10.5px;color:#a7f3d0;">WhatsApp Live Preview</div>
+                    <div style="font-size:13px;font-weight:700;color:#fff;" id="previewPhoneBrand"><?= htmlspecialchars($brandCfg['business_name'] ?: $brandCfg['app_name']) ?></div>
+                    <div style="font-size:10.5px;color:#a7f3d0;">WhatsApp Live Simulator</div>
                   </div>
                 </div>
                 <div class="wa-phone-body" id="waPreviewBody"></div>
@@ -1653,11 +1760,11 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
               </div>
             </div>
 
-            <!-- Card 1: Software Name, Logo & Email Sender -->
+            <!-- Card 1: Software Name, Logo, Brand Links & Email Sender -->
             <div class="card-box">
-              <h2 style="font-size:16px;font-weight:700;margin-bottom:6px;">Branding, Logo &amp; Email Identity</h2>
+              <h2 style="font-size:16px;font-weight:700;margin-bottom:6px;">Branding, Logo &amp; Social Links</h2>
               <p style="font-size:12.5px;color:var(--muted);margin-bottom:14px;">
-                Configure your booking software name, custom brand logo, and professional email sender name (so emails arrive from <strong>ReachSkyline Booking</strong>).
+                Configure your SaaS workspace name, WhatsApp business display name, logo, email identity, and optional social links appended to Closing Messages.
               </p>
 
               <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--bg);margin-bottom:14px;">
@@ -1673,23 +1780,88 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 </div>
               </div>
 
-              <div class="form-grid-2" style="margin-bottom:14px;">
+              <div class="form-grid-2" style="margin-bottom:12px;">
                 <div>
-                  <label class="field-label">Software Name</label>
-                  <input type="text" id="brandAppName" class="field-input" value="<?= htmlspecialchars($brandCfg['app_name']) ?>" placeholder="ReachSkyline Booking" />
+                  <label class="field-label">Software / Workspace Name</label>
+                  <input type="text" id="brandAppName" class="field-input" value="<?= htmlspecialchars($brandCfg['app_name']) ?>" placeholder="e.g. ReachSkyline Booking" />
+                </div>
+                <div>
+                  <label class="field-label">Business Brand Name (Used in Bot &amp; Preview)</label>
+                  <input type="text" id="brandBusinessName" class="field-input" value="<?= htmlspecialchars($brandCfg['business_name']) ?>" placeholder="e.g. Reach Skyline" />
                 </div>
                 <div>
                   <label class="field-label">Email Display Name (From Name)</label>
-                  <input type="text" id="brandSenderName" class="field-input" value="<?= htmlspecialchars($brandCfg['sender_name']) ?>" placeholder="ReachSkyline Booking" />
+                  <input type="text" id="brandSenderName" class="field-input" value="<?= htmlspecialchars($brandCfg['sender_name']) ?>" placeholder="e.g. ReachSkyline Booking" />
                 </div>
-                <div style="grid-column:1 / -1;">
-                  <label class="field-label">Sender Email Address (Use your domain email, e.g. booking@reachskyline.com)</label>
-                  <input type="email" id="brandSenderEmail" class="field-input" value="<?= htmlspecialchars($brandCfg['sender_email']) ?>" placeholder="booking@reachskyline.com" />
+                <div>
+                  <label class="field-label">Sender Email Address</label>
+                  <input type="email" id="brandSenderEmail" class="field-input" value="<?= htmlspecialchars($brandCfg['sender_email']) ?>" placeholder="booking@yourdomain.com" />
                 </div>
               </div>
 
-              <button type="button" class="btn-primary" onclick="saveBrandingUI()">Save Branding &amp; Logo</button>
+              <div style="margin-bottom:14px;">
+                <button type="button" class="btn-outline" style="font-size:12px;padding:6px 12px;" onclick="const el=document.getElementById('brandSocialBox');el.style.display=el.style.display==='none'?'block':'none';">
+                  🌐 Website &amp; Social Media Links (Optional — used in Closing Messages)
+                </button>
+                <div id="brandSocialBox" style="display:none;margin-top:8px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);">
+                  <div class="form-grid-2">
+                    <div style="grid-column:1 / -1;">
+                      <label class="field-label">Website URL</label>
+                      <input type="url" id="brandWebsiteUrl" class="field-input" style="background:#fff;" value="<?= htmlspecialchars($brandCfg['website_url']) ?>" placeholder="https://yourdomain.com/" />
+                    </div>
+                    <div>
+                      <label class="field-label">Instagram URL (Optional)</label>
+                      <input type="url" id="brandInstagramUrl" class="field-input" style="background:#fff;" value="<?= htmlspecialchars($brandCfg['instagram_url']) ?>" placeholder="https://instagram.com/..." />
+                    </div>
+                    <div>
+                      <label class="field-label">LinkedIn URL (Optional)</label>
+                      <input type="url" id="brandLinkedinUrl" class="field-input" style="background:#fff;" value="<?= htmlspecialchars($brandCfg['linkedin_url']) ?>" placeholder="https://linkedin.com/company/..." />
+                    </div>
+                    <div>
+                      <label class="field-label">Facebook URL (Optional)</label>
+                      <input type="url" id="brandFacebookUrl" class="field-input" style="background:#fff;" value="<?= htmlspecialchars($brandCfg['facebook_url']) ?>" placeholder="https://facebook.com/..." />
+                    </div>
+                    <div>
+                      <label class="field-label">YouTube URL (Optional)</label>
+                      <input type="url" id="brandYoutubeUrl" class="field-input" style="background:#fff;" value="<?= htmlspecialchars($brandCfg['youtube_url']) ?>" placeholder="https://youtube.com/@..." />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <button type="button" class="btn-primary" onclick="saveBrandingUI()">Save Branding &amp; Links</button>
               <p id="brandStatusMsg" style="font-size:12px;color:var(--primary);font-weight:500;margin-top:10px;"></p>
+            </div>
+
+            <!-- Card 1b: Google Calendar, Meet, Sheet & 0%-Spam Direct Gmail Integration -->
+            <div class="card-box" style="border-color:#a7f3d0;">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+                <div>
+                  <h2 style="font-size:16px;font-weight:700;margin-bottom:4px;">Google Calendar, Meet, Sheet &amp; Direct Gmail (0% Spam)</h2>
+                  <p style="font-size:12.5px;color:var(--muted);">
+                    Connect the exact Google Account whose <strong>Google Calendar &amp; Google Meet</strong> should host bookings AND send <strong>Primary Inbox emails</strong> (no Spam, no App Password needed).
+                  </p>
+                </div>
+                <button type="button" class="btn-outline" style="padding:7px 12px;font-size:12px;font-weight:600;white-space:nowrap;" onclick="copyAppsScriptCodeUI()">
+                  📋 Copy Full Apps Script Code
+                </button>
+              </div>
+
+              <div class="form-grid-2" style="margin-bottom:12px;">
+                <div style="grid-column:1 / -1;">
+                  <label class="field-label">Google Apps Script Web App URL (Deployed as "Execute as: Me" &amp; "Anyone")</label>
+                  <input type="url" id="googleScriptUrlInput" class="field-input" value="<?= htmlspecialchars($brandCfg['google_script_url'] ?: GOOGLE_SCRIPT_URL) ?>" placeholder="https://script.google.com/macros/s/AKfycb.../exec" />
+                </div>
+                <div style="grid-column:1 / -1;">
+                  <label class="field-label">Target Google Calendar Email (Optional — leave blank to use the Apps Script owner's primary calendar)</label>
+                  <input type="email" id="calendarEmailInput" class="field-input" value="<?= htmlspecialchars($brandCfg['calendar_email']) ?>" placeholder="e.g. booking@reachskyline.com (leave empty if deployed directly in that email)" />
+                </div>
+              </div>
+
+              <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                <button type="button" class="btn-primary" onclick="saveAndTestGoogleScriptUI()">Save &amp; Verify Google Connection</button>
+              </div>
+              <p id="googleScriptStatusMsg" style="font-size:12px;color:var(--primary);font-weight:500;margin-top:10px;"></p>
             </div>
 
             <!-- Card 2: Email Alerts -->
@@ -1934,6 +2106,15 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     let waPhoneDisplay = '917904449342';
     let editingWorkflow = null;
     let activePreviewStepIdx = 0;
+    let brandConfig = <?= json_encode([
+        'app_name' => $brandCfg['app_name'],
+        'business_name' => $brandCfg['business_name'],
+        'website_url' => $brandCfg['website_url'],
+        'instagram_url' => $brandCfg['instagram_url'],
+        'linkedin_url' => $brandCfg['linkedin_url'],
+        'facebook_url' => $brandCfg['facebook_url'],
+        'youtube_url' => $brandCfg['youtube_url'],
+    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?>;
 
     const appRoot = document.getElementById('appRoot');
     const chatListEl = document.getElementById('chatList');
@@ -2495,28 +2676,32 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         const st = workflowStats[w.id] || { leads: 0, completed: 0 };
         const firstKw = (w.keywords && w.keywords[0]) ? w.keywords[0] : 'Hi';
         const waLink = `https://wa.me/${waPhoneDisplay}?text=${encodeURIComponent(firstKw)}`;
-        const stepCount = (w.steps || []).length;
+        const stepsArr = w.steps || [];
+        const qCount = stepsArr.filter(s => s.type !== 'complete').length;
+        const hasClosing = stepsArr.some(s => s.type === 'complete');
+        const hasCal = stepsArr.some(s => s.type === 'calendar_slot');
 
         return `
           <div class="wf-card">
             <div class="wf-card-top">
               <div>
                 <div class="wf-name">${esc(w.name)}</div>
-                <div class="wf-desc">${esc(w.description || 'Custom WhatsApp conversation flow')}</div>
+                <div class="wf-desc">${esc(w.description || 'Automated WhatsApp conversation flow')}</div>
               </div>
               <span class="badge ${w.enabled ? 'badge-done' : 'badge-paused'}">${w.enabled ? 'Active' : 'Paused'}</span>
             </div>
 
             <div class="wf-meta-row">
               ${w.is_default ? '<span class="badge badge-prog">Default</span>' : ''}
-              <span class="badge badge-wf">${stepCount} Questions</span>
+              <span class="badge badge-wf">${qCount} ${qCount === 1 ? 'Question' : 'Questions'}${hasClosing ? ' + Closing' : ''}</span>
+              ${hasCal ? '<span class="badge badge-prog">📅 Calendar Booking</span>' : ''}
               <span class="badge badge-wf">${st.leads} Leads</span>
               <span class="badge badge-done">${st.completed} Done</span>
-              ${w.reminder_enabled ? `<span class="badge badge-prog">⏰ ${w.reminder_minutes || 60}m Reminder</span>` : `<span class="badge badge-paused">Reminder OFF</span>`}
+              ${hasCal ? (w.reminder_enabled ? `<span class="badge badge-prog">⏰ ${w.reminder_minutes || 60}m Reminder</span>` : `<span class="badge badge-paused">Reminder OFF</span>`) : ''}
             </div>
 
             <div style="font-size:12px;color:var(--muted);">
-              <strong>Start Words:</strong> ${esc((w.keywords || []).join(', ') || 'Default fallback')}
+              <strong>Trigger Keywords:</strong> ${esc((w.keywords || []).join(', ') || 'Default fallback')}
             </div>
 
             <div class="wf-link-box">
@@ -2525,7 +2710,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
             </div>
 
             <div class="wf-actions">
-              <button type="button" class="btn-primary" style="padding:7px 12px;font-size:12px;" onclick="openFlowEditor('${esc(w.id)}')">Edit Questions</button>
+              <button type="button" class="btn-primary" style="padding:7px 12px;font-size:12px;" onclick="openFlowEditor('${esc(w.id)}')">Edit Flow</button>
               <button type="button" class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick="openWorkflowLeads('${esc(w.id)}', 'inbox')">Chats (${st.leads})</button>
               <button type="button" class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick="duplicateWf('${esc(w.id)}')">Duplicate</button>
               ${!w.is_default ? `<button type="button" class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick="setDefaultWf('${esc(w.id)}')">Set Default</button>` : ''}
@@ -2537,48 +2722,64 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       }).join('');
     }
 
+    function normalizeEditingWorkflowSteps() {
+      if (!editingWorkflow || !Array.isArray(editingWorkflow.steps)) return;
+      const questions = [];
+      let closing = null;
+      editingWorkflow.steps.forEach(st => {
+        if (st.type === 'complete') {
+          if (!closing) closing = st;
+        } else {
+          questions.push(st);
+        }
+      });
+      editingWorkflow.steps = closing ? [...questions, closing] : questions;
+    }
+
     window.createNewWorkflow = function() {
       const ts = Date.now();
+      const bName = brandConfig.business_name || brandConfig.app_name || 'our team';
+      const bWeb = brandConfig.website_url || '';
       editingWorkflow = {
         id: 'wf_' + ts,
-        name: 'New WhatsApp Form',
-        description: 'Quick customer enquiry form',
+        name: 'New WhatsApp Flow',
+        description: 'Automated WhatsApp lead qualification flow',
         enabled: true,
         is_default: false,
         reminder_enabled: false,
         reminder_minutes: 60,
-        keywords: ['enquiry_' + String(ts).slice(-3)],
+        keywords: ['flow_' + String(ts).slice(-3)],
         ad_ids: [],
         steps: [
           {
-            id: 'q1_company',
+            id: 'q1_company_' + String(ts).slice(-3),
             title: 'Company Name',
             type: 'text',
             save_to: 'profile.businessName',
             min_length: 2,
-            message: 'Hi {first_name}! Thanks for messaging *Reach Skyline*. What is your *Company / Business Name*?',
+            message: `Hi {first_name}! 👋 Welcome to *{brand}*. What is your *Company / Business Name*?`,
             next_step: '',
           },
           {
-            id: 'q2_service',
-            title: 'Service Needed',
+            id: 'q2_interest_' + String(ts).slice(-3),
+            title: 'Requirement',
             type: 'buttons',
-            save_to: 'qualification.service_interest',
-            message: 'Nice to meet you, {first_name}! What are you looking for at *{company}*?',
+            save_to: 'qualification.q2_interest_' + String(ts).slice(-3),
+            message: 'Great to connect, {first_name}! How can we help *{company}* today?',
             options: [
-              { id: 'opt_ads', title: 'Performance Ads', desc: '', value: 'Performance Ads', reaction: 'Awesome, we love scaling ad campaigns!', next_step: '' },
-              { id: 'opt_web', title: 'Website / Funnel', desc: '', value: 'Website / Funnel', reaction: 'Great choice!', next_step: '' },
+              { id: 'opt_1', title: 'Book Consultation', desc: '', value: 'Book Consultation', reaction: '', next_step: '' },
+              { id: 'opt_2', title: 'Get Pricing / Info', desc: '', value: 'Get Pricing / Info', reaction: '', next_step: '' },
             ],
             next_step: '',
           },
           {
-            id: 'end_card',
-            title: 'Thank You Message',
+            id: 'end_closing_' + String(ts).slice(-3),
+            title: 'Closing Message',
             type: 'complete',
-            message: 'Thank you, *{first_name}*! Our Reach Skyline team will contact you shortly.',
-            cta_label: 'Visit Reach Skyline',
-            cta_url: 'https://reachskyline.com/',
-            include_social: true,
+            message: `Thank you, *{first_name}*! Our *{brand}* team has received your details and will reach out shortly.`,
+            cta_label: bWeb ? ('Visit ' + bName).slice(0, 20) : '',
+            cta_url: bWeb,
+            include_social: false,
           },
         ],
       };
@@ -2589,11 +2790,13 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       const found = allWorkflows.find(w => w.id === wfId);
       if (!found) return;
       editingWorkflow = JSON.parse(JSON.stringify(found));
+      normalizeEditingWorkflowSteps();
       openEditorUI();
     };
 
     function openEditorUI() {
       activePreviewStepIdx = 0;
+      normalizeEditingWorkflowSteps();
       document.getElementById('navEditorTab').style.display = 'flex';
       document.getElementById('editorHeading').textContent = editingWorkflow.name || 'Flow Builder';
       document.getElementById('wfNameInput').value = editingWorkflow.name || '';
@@ -2602,19 +2805,49 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       document.getElementById('wfAdIdsInput').value = (editingWorkflow.ad_ids || []).join(', ');
       document.getElementById('wfReminderEnabled').checked = !!editingWorkflow.reminder_enabled;
       document.getElementById('wfReminderMins').value = editingWorkflow.reminder_minutes || 60;
-      toggleWfReminderUI();
       document.getElementById('advAdBox').style.display = (editingWorkflow.ad_ids && editingWorkflow.ad_ids.length) ? 'block' : 'none';
       updateLiveTriggerLinkPreview();
       renderEditorSteps();
       switchTab('editor');
     }
 
-    window.toggleWfReminderUI = function() {
-      const on = document.getElementById('wfReminderEnabled')?.checked;
+    function syncReminderAvailabilityUI() {
+      const hasCal = (editingWorkflow?.steps || []).some(s => s.type === 'calendar_slot');
+      const chk = document.getElementById('wfReminderEnabled');
       const wrap = document.getElementById('wfReminderMinsWrap');
       const hint = document.getElementById('wfReminderOffHint');
-      if (wrap) wrap.style.display = on ? 'flex' : 'none';
-      if (hint) hint.style.display = on ? 'none' : 'inline';
+      if (!chk) return;
+
+      chk.disabled = !hasCal;
+      if (!hasCal) {
+        chk.checked = false;
+        if (editingWorkflow) editingWorkflow.reminder_enabled = false;
+        if (wrap) wrap.style.display = 'none';
+        if (hint) {
+          hint.style.display = 'inline';
+          hint.textContent = 'Add a "+ Calendar Slot" step below to enable automated meeting reminders';
+        }
+      } else {
+        const on = chk.checked;
+        if (wrap) wrap.style.display = on ? 'flex' : 'none';
+        if (hint) {
+          hint.style.display = on ? 'none' : 'inline';
+          hint.textContent = 'Reminder OFF (turn ON to send pre-call WhatsApp reminder)';
+        }
+      }
+
+      const closingBtn = document.getElementById('addClosingStepBtn');
+      const hasClosing = (editingWorkflow?.steps || []).some(s => s.type === 'complete');
+      if (closingBtn) {
+        closingBtn.textContent = hasClosing ? '✓ Closing Message Added' : '+ Closing Message';
+      }
+    }
+
+    window.toggleWfReminderUI = function() {
+      if (editingWorkflow) {
+        editingWorkflow.reminder_enabled = !!document.getElementById('wfReminderEnabled')?.checked;
+      }
+      syncReminderAvailabilityUI();
     };
 
     window.setReminderPreset = function(mins) {
@@ -2624,7 +2857,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
     window.syncMetaAndPreview = function() {
       const nameVal = document.getElementById('wfNameInput').value.trim();
-      document.getElementById('editorHeading').textContent = nameVal || 'Untitled WhatsApp Workflow';
+      document.getElementById('editorHeading').textContent = nameVal || 'Untitled WhatsApp Flow';
     };
 
     window.updateLiveTriggerLinkPreview = function() {
@@ -2633,40 +2866,88 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       document.getElementById('editorLiveLinkPreview').textContent = `https://wa.me/${waPhoneDisplay}?text=${encodeURIComponent(firstKw)}`;
     };
 
+    function buildBrandSocialPreviewHtml(hasCalendar) {
+      const lines = [];
+      if (brandConfig.website_url)   lines.push(`🌐 Website: ${brandConfig.website_url}`);
+      if (brandConfig.instagram_url) lines.push(`📸 Instagram: ${brandConfig.instagram_url}`);
+      if (brandConfig.linkedin_url)  lines.push(`💼 LinkedIn: ${brandConfig.linkedin_url}`);
+      if (brandConfig.facebook_url)  lines.push(`📘 Facebook: ${brandConfig.facebook_url}`);
+      if (brandConfig.youtube_url)   lines.push(`▶️ YouTube: ${brandConfig.youtube_url}`);
+      if (!lines.length) return '';
+      return (hasCalendar ? '\n\n✨ *See you on the live call!*\n\n' : '\n\n') + lines.join('\n');
+    }
+
+    window.stepPreviewNav = function(delta) {
+      const steps = editingWorkflow?.steps || [];
+      if (!steps.length) return;
+      const next = Math.max(0, Math.min(steps.length - 1, activePreviewStepIdx + delta));
+      selectPreviewStep(next);
+      const cards = document.querySelectorAll('#editorStepsContainer .gf-card');
+      if (cards[next]) cards[next].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+
     function renderWaPhonePreview() {
       const previewEl = document.getElementById('waPreviewBody');
       if (!previewEl || !editingWorkflow) return;
       const steps = editingWorkflow.steps || [];
       const s = steps[activePreviewStepIdx] || steps[0];
       if (!s) {
-        previewEl.innerHTML = '<div style="color:#64748b;text-align:center;margin:auto;font-size:12px;">Add a question on the left to preview it here.</div>';
+        previewEl.innerHTML = '<div style="color:#64748b;text-align:center;margin:auto;font-size:12px;">Add a step on the left to simulate it in WhatsApp.</div>';
         return;
       }
 
-      const sampleMsg = (s.message || '(Type your question...)')
+      const curIdx = steps.indexOf(s);
+      const hasCalendarBeforeOrHere = steps.slice(0, curIdx + 1).some(st => st.type === 'calendar_slot');
+      const bName = brandConfig.business_name || brandConfig.app_name || 'Our Brand';
+
+      let sampleMsg = (s.message || '(Type your WhatsApp message...)')
         .replace(/\{first_name\}/g, 'Karthik')
         .replace(/\{name\}/g, 'Karthik Raj')
-        .replace(/\{company\}/g, 'ABC Tech')
-        .replace(/\{role\}/g, 'Founder');
+        .replace(/\{company\}/g, 'Apex Labs')
+        .replace(/\{industry\}/g, 'IT, SaaS & Tech')
+        .replace(/\{role\}/g, 'Founder')
+        .replace(/\{email\}/g, 'karthik@apexlabs.in')
+        .replace(/\{location\}/g, 'Chennai')
+        .replace(/\{phone\}/g, '919876543210')
+        .replace(/\{brand\}/g, bName)
+        .replace(/\{booked_slot\}/g, 'Tue, 22 Dec • 11:00 AM IST')
+        .replace(/\{last_answer\}/g, hasCalendarBeforeOrHere ? 'Tue, 22 Dec • 11:00 AM IST' : 'Sample Reply')
+        .replace(/\{meet_link\}/g, 'https://meet.google.com/abc-defg-hij');
 
-      let html = `<div style="font-size:10.5px;color:#64748b;text-align:center;margin-bottom:4px;background:rgba(255,255,255,0.75);padding:3px 10px;border-radius:999px;align-self:center;">Previewing Step ${steps.indexOf(s) + 1} of ${steps.length}</div>`;
-      html += `<div class="wa-prev-bubble">${formatWaText(sampleMsg)}</div>`;
+      if (s.type === 'complete') {
+        if (hasCalendarBeforeOrHere && sampleMsg.indexOf('meet.google.com') === -1) {
+          sampleMsg += '\n\n🎥 *Google Meet Link:*\nhttps://meet.google.com/abc-defg-hij';
+        }
+        if (s.include_social) {
+          sampleMsg += buildBrandSocialPreviewHtml(hasCalendarBeforeOrHere);
+        }
+      }
+
+      const stepTag = s.type === 'complete' ? 'End • Closing Message' : `Step ${curIdx + 1} of ${steps.filter(x => x.type !== 'complete').length}`;
+      let html = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;background:rgba(255,255,255,0.88);padding:4px 8px;border-radius:999px;margin-bottom:6px;font-size:10.5px;color:#334155;">
+          <button type="button" onclick="stepPreviewNav(-1)" ${curIdx <= 0 ? 'disabled' : ''} style="border:none;background:transparent;cursor:${curIdx <= 0 ? 'default' : 'pointer'};opacity:${curIdx <= 0 ? '0.35' : '1'};font-weight:700;padding:0 5px;">◀ Prev</button>
+          <span style="font-weight:600;">${esc(stepTag)}</span>
+          <button type="button" onclick="stepPreviewNav(1)" ${curIdx >= steps.length - 1 ? 'disabled' : ''} style="border:none;background:transparent;cursor:${curIdx >= steps.length - 1 ? 'default' : 'pointer'};opacity:${curIdx >= steps.length - 1 ? '0.35' : '1'};font-weight:700;padding:0 5px;">Next ▶</button>
+        </div>
+      `;
+      html += `<div class="wa-prev-bubble">${formatWaText(sampleMsg)}${s.type === 'complete' && s.cta_url ? `<div style="font-size:10.5px;color:#64748b;margin-top:6px;">${esc(bName)}</div>` : ''}</div>`;
 
       if (s.type === 'text') {
-        html += `<div style="align-self:flex-end;background:#d9fdd3;color:#111b21;padding:7px 11px;border-radius:10px;font-size:12px;margin-top:6px;box-shadow:0 1px 1px rgba(0,0,0,0.08);">Customer types answer here...</div>`;
+        html += `<div style="align-self:flex-end;background:#d9fdd3;color:#111b21;padding:7px 11px;border-radius:10px;font-size:12px;margin-top:6px;box-shadow:0 1px 1px rgba(0,0,0,0.08);">Customer types free-text answer...</div>`;
       } else if (s.type === 'calendar_slot') {
-        html += `<div class="wa-prev-list-btn">📅 Select Date (Live Google Calendar)</div>`;
+        html += `<div class="wa-prev-list-btn">📅 ${esc(s.button_label || 'Select Date')}</div>`;
         html += `<div class="wa-prev-sheet">
-          <div class="wa-prev-sheet-row"><span>Today • Mon, 14 Dec</span><span style="color:#008069;font-size:11px;">6 slots open</span></div>
-          <div class="wa-prev-sheet-row"><span>Tomorrow • Tue, 15 Dec</span><span style="color:#008069;font-size:11px;">8 slots open</span></div>
+          <div class="wa-prev-sheet-row"><span>Today • Tue, 22 Dec</span><span style="color:#008069;font-size:11px;">6 slots open</span></div>
+          <div class="wa-prev-sheet-row"><span>Tomorrow • Wed, 23 Dec</span><span style="color:#008069;font-size:11px;">8 slots open</span></div>
         </div>`;
-        html += `<div style="align-self:flex-end;background:#d9fdd3;color:#111b21;padding:6px 10px;border-radius:10px;font-size:11.5px;margin-top:6px;">Next step inside chat: Pick Time (10:00 AM, 11:00 AM...)</div>`;
+        html += `<div style="align-self:flex-end;background:#d9fdd3;color:#111b21;padding:6px 10px;border-radius:10px;font-size:11.5px;margin-top:6px;">2nd tap in chat: Pick Time → Auto-books Calendar &amp; Meet link</div>`;
       } else if (s.type === 'multi') {
         const opts = s.options || [];
         html += `<div class="wa-prev-sheet">` + opts.map((o, i) =>
           `<div class="wa-prev-sheet-row"><span><strong>${i + 1}.</strong> ${esc(o.title || 'Option')}</span><span style="color:#008069;">☑</span></div>`
         ).join('') + `</div>`;
-        html += `<div style="align-self:flex-end;background:#d9fdd3;color:#111b21;padding:6px 10px;border-radius:10px;font-size:11.5px;margin-top:6px;">Reply: 1, 3 (Multiple allowed)</div>`;
+        html += `<div style="align-self:flex-end;background:#d9fdd3;color:#111b21;padding:6px 10px;border-radius:10px;font-size:11.5px;margin-top:6px;">Reply: 1, 3 (Multiple choices allowed)</div>`;
       } else if (s.type === 'buttons') {
         const opts = s.options || [];
         const useNumbered = opts.length > 3 || opts.some(o => (o.title || '').trim().length > 20);
@@ -2686,8 +2967,11 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         html += `<div class="wa-prev-sheet">` + opts.map((o, i) =>
           `<div class="wa-prev-sheet-row"><span>${useNumbered ? '<strong>' + (i + 1) + '.</strong> ' : ''}${esc(o.title || 'Option')}</span><span style="color:#008069;">○</span></div>`
         ).join('') + `</div>`;
-      } else if (s.type === 'complete' && s.cta_url) {
-        html += `<div class="wa-prev-btn">↗ ${esc(s.cta_label || 'Open Link')}</div>`;
+      } else if (s.type === 'complete') {
+        if (s.cta_url) {
+          html += `<div class="wa-prev-btn">↗ ${esc(s.cta_label || 'Open Link')}</div>`;
+        }
+        html += `<div style="font-size:10.5px;color:#065f46;background:#ecfdf5;border:1px solid #a7f3d0;padding:4px 10px;border-radius:999px;align-self:center;margin-top:6px;">✓ Flow Ends &amp; Marks Lead "Completed"</div>`;
       }
 
       previewEl.innerHTML = html;
@@ -2700,27 +2984,88 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       renderWaPhonePreview();
     };
 
+    function getAvailableVarsForStep(steps, currentIdx) {
+      const chips = [
+        { label: '+ Name', token: '{first_name}', tip: 'Customer WhatsApp profile first name' },
+        { label: '+ Brand', token: '{brand}', tip: 'Your Business Brand Name from Admin Settings' },
+      ];
+      const prior = steps.slice(0, currentIdx);
+      if (prior.some(st => st.save_to === 'profile.businessName')) {
+        chips.push({ label: '+ Company', token: '{company}', tip: 'Saved Company / Business Name' });
+      }
+      if (prior.some(st => st.save_to === 'profile.businessType')) {
+        chips.push({ label: '+ Industry', token: '{industry}', tip: 'Saved Industry / Category' });
+      }
+      if (prior.some(st => st.save_to === 'profile.designation')) {
+        chips.push({ label: '+ Role', token: '{role}', tip: 'Saved Role / Job Title' });
+      }
+      if (prior.some(st => st.type === 'calendar_slot')) {
+        chips.push({ label: '+ Booked Slot', token: '{booked_slot}', tip: 'Confirmed Calendar Date & Time' });
+        chips.push({ label: '+ Meet Link', token: '{meet_link}', tip: 'Generated Google Meet URL' });
+      } else if (currentIdx > 0) {
+        chips.push({ label: '+ Previous Answer', token: '{last_answer}', tip: 'Answer from immediately preceding step' });
+      }
+      return chips;
+    }
+
+    function buildCrmFieldOptionsHtml(step) {
+      const autoKey = (step.save_to && !step.save_to.startsWith('profile.')) ? step.save_to : ('qualification.' + step.id);
+      const presets = [
+        { val: autoKey, label: 'Auto Sheet Column (Named from Step Label)' },
+        { val: 'profile.name', label: 'CRM: Customer Full Name' },
+        { val: 'profile.businessName', label: 'CRM: Company / Business Name' },
+        { val: 'profile.businessType', label: 'CRM: Industry / Business Category' },
+        { val: 'profile.designation', label: 'CRM: Role / Job Title' },
+        { val: 'profile.email', label: 'CRM: Email Address' },
+        { val: 'profile.location', label: 'CRM: City / Location' },
+        { val: 'profile.website', label: 'CRM: Website URL' },
+      ];
+      const cur = step.save_to || autoKey;
+      return presets.map(p => `<option value="${esc(p.val)}" ${cur === p.val ? 'selected' : ''}>${esc(p.label)}</option>`).join('');
+    }
+
     function renderEditorSteps() {
+      normalizeEditingWorkflowSteps();
+      syncReminderAvailabilityUI();
+
       const container = document.getElementById('editorStepsContainer');
       const steps = editingWorkflow.steps || [];
       if (activePreviewStepIdx >= steps.length) activePreviewStepIdx = Math.max(0, steps.length - 1);
 
-      const stepJumpOptions = (selectedVal) => {
-        return `<option value="">Next question in order</option>` +
-          steps.map((st, i) => `<option value="${esc(st.id)}" ${selectedVal === st.id ? 'selected' : ''}>Jump to Q${i + 1}: ${esc(st.title)}</option>`).join('') +
-          `<option value="completed" ${selectedVal === 'completed' ? 'selected' : ''}>End Conversation</option>`;
+      const questionStepsCount = steps.filter(st => st.type !== 'complete').length;
+      const hasCalendarInFlow = steps.some(st => st.type === 'calendar_slot');
+
+      const stepJumpOptions = (currentIdx, selectedVal) => {
+        let qCounter = 0;
+        const jumpList = steps.map((st, i) => {
+          const isClosing = st.type === 'complete';
+          if (!isClosing) qCounter++;
+          if (i === currentIdx) return ''; // Never allow a step to jump to itself (infinite loop)
+          const lbl = isClosing
+            ? `Go to Closing Message: ${st.title || 'End of Flow'}`
+            : `Jump to Step ${qCounter}: ${st.title || ('Question ' + qCounter)}`;
+          return `<option value="${esc(st.id)}" ${selectedVal === st.id ? 'selected' : ''}>${esc(lbl)}</option>`;
+        }).filter(Boolean).join('');
+
+        return `<option value="">Next step in order</option>` +
+          jumpList +
+          `<option value="completed" ${selectedVal === 'completed' ? 'selected' : ''}>End Chat Immediately (Skip Closing Message)</option>`;
       };
 
+      let qNumber = 0;
       container.innerHTML = steps.map((s, idx) => {
         const isChoice = s.type === 'buttons' || s.type === 'list' || s.type === 'multi';
         const isComplete = s.type === 'complete';
+        if (!isComplete) qNumber++;
+        const thisStepNum = qNumber;
         const advOpen = !!s._advOpen;
+        const varChips = getAvailableVarsForStep(steps, idx);
 
         let bodyHtml = '';
         if (s.type === 'text') {
-          bodyHtml = `<div class="gf-text-preview">Short answer text (Customer replies freely in WhatsApp)</div>`;
+          bodyHtml = `<div class="gf-text-preview">Free-text reply (Customer types their answer directly in WhatsApp)</div>`;
         } else if (s.type === 'calendar_slot') {
-          bodyHtml = `<div class="gf-text-preview" style="border-color:#a7f3d0;background:#ecfdf5;color:#065f46;"><strong>📅 Live In-Chat Google Calendar Booker:</strong> Automatically shows open Dates &amp; Free Time Slots inside WhatsApp without leaving the chat, and books directly onto your Google Calendar!</div>`;
+          bodyHtml = `<div class="gf-text-preview" style="border-color:#a7f3d0;background:#ecfdf5;color:#065f46;"><strong>📅 Live In-Chat Google Calendar Booker:</strong> Shows real free Dates &amp; Time Slots inside WhatsApp without opening an external browser, creates the Google Calendar event + Meet link, and prevents double-booking.</div>`;
         } else if (isChoice) {
           const opts = s.options || [];
           const hasLongOpt = opts.some(o => (o.title || '').trim().length > (s.type === 'buttons' ? 20 : 24));
@@ -2734,33 +3079,36 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                   <div style="display:flex;gap:3px;align-items:center;">
                     ${oIdx > 0 ? `<button type="button" class="gf-opt-remove" title="Move option up" onclick="moveStepOption(${idx}, ${oIdx}, -1)" style="font-size:12px;">↑</button>` : ''}
                     ${oIdx < opts.length - 1 ? `<button type="button" class="gf-opt-remove" title="Move option down" onclick="moveStepOption(${idx}, ${oIdx}, 1)" style="font-size:12px;">↓</button>` : ''}
-                    <button type="button" class="gf-opt-remove" title="Remove option" onclick="removeStepOption(${idx}, ${oIdx})">×</button>
+                    ${opts.length > 1 ? `<button type="button" class="gf-opt-remove" title="Remove option" onclick="removeStepOption(${idx}, ${oIdx})">×</button>` : ''}
                   </div>
                 </div>
               `).join('')}
               <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:6px;">
                 <button type="button" class="gf-add-opt" style="margin-top:0;" onclick="addStepOption(${idx})">
-                  <span>+</span> Add option <span style="color:var(--muted);font-weight:400;">(${opts.length} added — unlimited)</span>
+                  <span>+</span> Add option <span style="color:var(--muted);font-weight:400;">(${opts.length} options)</span>
                 </button>
                 ${opts.length > 1 ? `<button type="button" class="btn-outline" style="padding:3px 9px;font-size:11px;" onclick="sortStepOptions(${idx})">Sort A–Z</button>` : ''}
               </div>
-              ${s.type === 'multi' ? `<div style="font-size:11px;color:var(--primary);margin-top:6px;">Customers can pick multiple options by replying e.g. <strong>1, 3, 5</strong>.</div>` : (exceedsInteractive ? `<div style="font-size:11px;color:#0284c7;margin-top:6px;">Tip: Longer names or 10+ options automatically send as a clean numbered menu in WhatsApp (no cutoff).</div>` : '')}
+              ${s.type === 'multi' ? `<div style="font-size:11px;color:var(--primary);margin-top:6px;">Customers can pick multiple options by replying e.g. <strong>1, 3</strong>.</div>` : (exceedsInteractive ? `<div style="font-size:11px;color:#0284c7;margin-top:6px;">Note: WhatsApp interactive ${s.type === 'buttons' ? 'buttons allow up to 3 short options (≤20 chars)' : 'lists allow up to 10 options (≤24 chars)'} — this step will automatically send as a numbered WhatsApp text menu so no text gets cut off.</div>` : '')}
             </div>`;
         } else if (isComplete) {
           bodyHtml = `
+            <div style="font-size:11.5px;color:#065f46;background:#ecfdf5;border:1px solid #a7f3d0;padding:8px 11px;border-radius:8px;margin-top:8px;">
+              🏁 <strong>End-of-Flow WhatsApp Message:</strong> Sent automatically after the customer finishes the final step, and marks the lead <strong>Completed</strong>.${hasCalendarInFlow ? ' The generated <strong>Google Meet link</strong> is included automatically.' : ''}
+            </div>
             <div class="form-grid-2" style="margin-top:10px;">
               <div>
-                <label class="field-label">Action Button Text (Optional, e.g. Book Slot)</label>
-                <input type="text" class="field-input" style="background:#fff;" maxlength="20" value="${esc(s.cta_label || '')}" placeholder="Book Your 1-on-1 Slot" oninput="updateStepFieldLive(${idx}, 'cta_label', this.value)" />
+                <label class="field-label">Optional Link Button Label (Max 20 chars)</label>
+                <input type="text" class="field-input" style="background:#fff;" maxlength="20" value="${esc(s.cta_label || '')}" placeholder="e.g. Visit Website" oninput="updateStepFieldLive(${idx}, 'cta_label', this.value)" />
               </div>
               <div>
-                <label class="field-label">Action Button Link (Calendar / Website / Pay Link)</label>
-                <input type="text" class="field-input" style="background:#fff;" value="${esc(s.cta_url || '')}" placeholder="https://..." oninput="updateStepFieldLive(${idx}, 'cta_url', this.value)" />
+                <label class="field-label">Optional Link Button URL (Website / Payment / Brochure)</label>
+                <input type="url" class="field-input" style="background:#fff;" value="${esc(s.cta_url || '')}" placeholder="https://..." oninput="updateStepFieldLive(${idx}, 'cta_url', this.value)" />
               </div>
             </div>
             <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin-top:10px;cursor:pointer;color:#334155;">
-              <input type="checkbox" ${s.include_social ? 'checked' : ''} onchange="updateStepField(${idx}, 'include_social', this.checked)" />
-              <span>Show Reach Skyline Website &amp; Social Media Links at the end</span>
+              <input type="checkbox" ${s.include_social ? 'checked' : ''} onchange="updateStepFieldLive(${idx}, 'include_social', this.checked)" />
+              <span>Append Brand Website &amp; Social Media Links (configured in Admin Settings)</span>
             </label>`;
         }
 
@@ -2772,53 +3120,60 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
               <div class="form-grid-2">
                 ${s.type === 'list' ? `
                 <div>
-                  <label class="field-label">Dropdown Button Text (WhatsApp menu button)</label>
+                  <label class="field-label">WhatsApp Menu Button Label (Max 20 chars)</label>
                   <input type="text" class="field-input" style="background:#fff;" maxlength="20" value="${esc(s.button_label || 'Choose Option')}" oninput="updateStepFieldLive(${idx}, 'button_label', this.value)" />
                 </div>` : ''}
                 <div>
-                  <label class="field-label">Default Next Question</label>
-                  <select class="field-select" style="background:#fff;" onchange="updateStepField(${idx}, 'next_step', this.value)">${stepJumpOptions(s.next_step || '')}</select>
+                  <label class="field-label">After Answering, Go To</label>
+                  <select class="field-select" style="background:#fff;" onchange="updateStepField(${idx}, 'next_step', this.value)">${stepJumpOptions(idx, s.next_step || '')}</select>
                 </div>
+                ${s.type !== 'calendar_slot' ? `
                 <div>
-                  <label class="field-label">Report Field Name</label>
-                  <input type="text" class="field-input" style="background:#fff;" value="${esc(s.save_to || ('qualification.' + s.id))}" onchange="updateStepField(${idx}, 'save_to', this.value)" />
-                </div>
+                  <label class="field-label">Save Answer To (CRM &amp; Google Sheet)</label>
+                  <select class="field-select" style="background:#fff;" onchange="updateStepField(${idx}, 'save_to', this.value); renderEditorSteps();">${buildCrmFieldOptionsHtml(s)}</select>
+                </div>` : ''}
               </div>
               ${isChoice && opts.length ? `
-                <div style="margin-top:10px;font-size:11.5px;color:var(--primary);font-weight:600;">Per-Option Reply &amp; Skip Logic:</div>
+                <div style="margin-top:10px;font-size:11.5px;color:var(--primary);font-weight:600;">Per-Option Conditional Branching &amp; Reaction Reply:</div>
                 ${opts.map((o, oIdx) => `
                   <div class="gf-adv-opt-row">
                     <span style="font-size:12px;color:var(--text);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(o.title)}</span>
-                    <input type="text" class="field-input" style="background:#fff;padding:6px 9px;font-size:12px;" value="${esc(o.reaction || '')}" placeholder="Bot reaction reply (optional)" onchange="updateOptField(${idx}, ${oIdx}, 'reaction', this.value)" />
-                    <select class="field-select" style="background:#fff;padding:6px 8px;font-size:12px;" onchange="updateOptField(${idx}, ${oIdx}, 'next_step', this.value)">${stepJumpOptions(o.next_step || '')}</select>
+                    <input type="text" class="field-input" style="background:#fff;padding:6px 9px;font-size:12px;" value="${esc(o.reaction || '')}" placeholder="Instant bot reaction line (optional)" onchange="updateOptField(${idx}, ${oIdx}, 'reaction', this.value)" />
+                    <select class="field-select" style="background:#fff;padding:6px 8px;font-size:12px;" onchange="updateOptField(${idx}, ${oIdx}, 'next_step', this.value)">${stepJumpOptions(idx, o.next_step || '')}</select>
                   </div>
                 `).join('')}
               ` : ''}
             </div>`;
         }
 
+        const canMoveUp = !isComplete && idx > 0;
+        const canMoveDown = !isComplete && idx < (questionStepsCount - 1);
+
         return `
-          <div class="gf-card ${idx === activePreviewStepIdx ? 'gf-active' : ''}" onclick="selectPreviewStep(${idx})">
+          <div class="gf-card ${idx === activePreviewStepIdx ? 'gf-active' : ''}" onclick="selectPreviewStep(${idx})" style="${isComplete ? 'border-left:4px solid var(--primary);' : ''}">
             <div class="gf-q-badge">
-              <span class="pill">${isComplete ? 'End' : 'Q' + (idx + 1)}</span>
-              <input type="text" class="gf-short-title" value="${esc(s.title)}" placeholder="Short label (e.g. Budget)" onchange="updateStepField(${idx}, 'title', this.value); renderEditorSteps();" />
+              <span class="pill" style="${isComplete ? 'background:#065f46;color:#fff;' : ''}">${isComplete ? 'End' : 'Step ' + thisStepNum}</span>
+              <input type="text" class="gf-short-title" value="${esc(s.title)}" placeholder="${isComplete ? 'Closing Message Label' : 'Column / Step Label (e.g. Industry)'}" onchange="updateStepField(${idx}, 'title', this.value); renderEditorSteps();" />
             </div>
 
             <div class="gf-top-row">
-              <textarea id="msgArea_${idx}" class="field-textarea" placeholder="Type your WhatsApp question here..." oninput="updateStepFieldLive(${idx}, 'message', this.value)">${esc(s.message || '')}</textarea>
+              <textarea id="msgArea_${idx}" class="field-textarea" placeholder="${isComplete ? 'Type your final WhatsApp confirmation / closing message...' : 'Type the WhatsApp question sent to the customer...'}" oninput="updateStepFieldLive(${idx}, 'message', this.value)">${esc(s.message || '')}</textarea>
               <div>
-                <select class="field-select" style="background:#fff;" onchange="changeStepType(${idx}, this.value)">
-                  <option value="text" ${s.type === 'text' ? 'selected' : ''}>Short Answer (Text)</option>
-                  <option value="buttons" ${s.type === 'buttons' ? 'selected' : ''}>Quick Buttons (Single)</option>
-                  <option value="list" ${s.type === 'list' ? 'selected' : ''}>Dropdown Menu (Single)</option>
-                  <option value="multi" ${s.type === 'multi' ? 'selected' : ''}>Multiple Choice (Select Many)</option>
-                  <option value="calendar_slot" ${s.type === 'calendar_slot' ? 'selected' : ''}>Google Calendar Slot (In-Chat)</option>
-                  <option value="complete" ${s.type === 'complete' ? 'selected' : ''}>Thank You Screen</option>
-                </select>
+                ${isComplete ? `
+                  <div style="padding:9px 12px;border:1px solid #a7f3d0;border-radius:10px;background:#ecfdf5;color:#065f46;font-size:12.5px;font-weight:600;">
+                    🏁 Closing Message (End of Chat)
+                  </div>
+                ` : `
+                  <select class="field-select" style="background:#fff;" onchange="changeStepType(${idx}, this.value)">
+                    <option value="text" ${s.type === 'text' ? 'selected' : ''}>Text Question (Free Reply)</option>
+                    <option value="buttons" ${s.type === 'buttons' ? 'selected' : ''}>Quick Buttons (1–3 Taps)</option>
+                    <option value="list" ${s.type === 'list' ? 'selected' : ''}>Dropdown Menu (List)</option>
+                    <option value="multi" ${s.type === 'multi' ? 'selected' : ''}>Multi-Select (Pick Many)</option>
+                    <option value="calendar_slot" ${s.type === 'calendar_slot' ? 'selected' : ''}>Calendar Slot Booker (In-Chat)</option>
+                  </select>
+                `}
                 <div class="var-chips">
-                  <button type="button" class="var-chip" onclick="insertVar(${idx}, '{first_name}')">+ Name</button>
-                  <button type="button" class="var-chip" onclick="insertVar(${idx}, '{company}')">+ Company</button>
-                  <button type="button" class="var-chip" onclick="insertVar(${idx}, '{role}')">+ Role</button>
+                  ${varChips.map(vc => `<button type="button" class="var-chip" title="${esc(vc.tip)}" onclick="insertVar(${idx}, '${vc.token}')">${esc(vc.label)}</button>`).join('')}
                 </div>
               </div>
             </div>
@@ -2828,12 +3183,12 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
             <div class="gf-footer">
               <div>
-                ${!isComplete ? `<button type="button" class="btn-outline" style="padding:5px 10px;font-size:11.5px;" onclick="toggleStepAdv(${idx})">${advOpen ? 'Hide Options' : 'Reply / Skip Logic'}</button>` : '<span></span>'}
+                ${!isComplete ? `<button type="button" class="btn-outline" style="padding:5px 10px;font-size:11.5px;" onclick="toggleStepAdv(${idx})">${advOpen ? 'Hide Branching &amp; CRM Mapping' : 'Branching &amp; CRM Mapping'}</button>` : '<span style="font-size:11.5px;color:var(--muted);">Always stays at the end of the flow</span>'}
               </div>
               <div style="display:flex;gap:6px;align-items:center;">
-                ${idx > 0 ? `<button type="button" class="btn-outline" style="padding:4px 9px;" title="Move Up" onclick="moveStep(${idx}, -1)">↑</button>` : ''}
-                ${idx < steps.length - 1 ? `<button type="button" class="btn-outline" style="padding:4px 9px;" title="Move Down" onclick="moveStep(${idx}, 1)">↓</button>` : ''}
-                <button type="button" class="btn-outline" style="padding:4px 9px;" title="Duplicate" onclick="duplicateStep(${idx})">Duplicate</button>
+                ${canMoveUp ? `<button type="button" class="btn-outline" style="padding:4px 9px;" title="Move Up" onclick="moveStep(${idx}, -1)">↑</button>` : ''}
+                ${canMoveDown ? `<button type="button" class="btn-outline" style="padding:4px 9px;" title="Move Down" onclick="moveStep(${idx}, 1)">↓</button>` : ''}
+                ${!isComplete ? `<button type="button" class="btn-outline" style="padding:4px 9px;" title="Duplicate Step" onclick="duplicateStep(${idx})">Duplicate</button>` : ''}
                 ${steps.length > 1 ? `<button type="button" class="btn-danger" style="padding:4px 9px;" title="Delete" onclick="deleteStep(${idx})">Delete</button>` : ''}
               </div>
             </div>
@@ -2863,9 +3218,18 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       renderEditorSteps();
     };
     window.duplicateStep = (idx) => {
-      const clone = JSON.parse(JSON.stringify(editingWorkflow.steps[idx]));
-      clone.id = clone.id + '_copy_' + String(Date.now()).slice(-3);
-      clone.title = clone.title + ' (Copy)';
+      const orig = editingWorkflow.steps[idx];
+      if (!orig || orig.type === 'complete') return;
+      if (orig.type === 'calendar_slot') {
+        showToast('Only one Calendar Slot Booker step is needed per flow.');
+        return;
+      }
+      const clone = JSON.parse(JSON.stringify(orig));
+      const newId = 'q_' + String(Date.now()).slice(-5);
+      clone.id = newId;
+      clone.title = (clone.title || 'Step') + ' (Copy)';
+      // Give duplicated question its own unique storage key so it never overwrites the original step's answer!
+      clone.save_to = 'qualification.' + newId;
       editingWorkflow.steps.splice(idx + 1, 0, clone);
       activePreviewStepIdx = idx + 1;
       renderEditorSteps();
@@ -2883,7 +3247,20 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
     window.changeStepType = (idx, newType) => {
       const step = editingWorkflow.steps[idx];
+      if (newType === 'calendar_slot' && editingWorkflow.steps.some((st, i) => i !== idx && st.type === 'calendar_slot')) {
+        showToast('This flow already has a Calendar Slot Booker step.');
+        renderEditorSteps();
+        return;
+      }
       step.type = newType;
+      if (newType === 'calendar_slot') {
+        step.save_to = 'qualification.appointment_slot';
+        editingWorkflow.reminder_enabled = true;
+        const chk = document.getElementById('wfReminderEnabled');
+        if (chk) chk.checked = true;
+      } else if (step.save_to === 'qualification.appointment_slot') {
+        step.save_to = 'qualification.' + step.id;
+      }
       if ((newType === 'buttons' || newType === 'list' || newType === 'multi') && (!step.options || !step.options.length)) {
         step.options = [
           { id: step.id + '_1', title: 'Option 1', desc: '', value: 'Option 1', reaction: '', next_step: '' },
@@ -2919,29 +3296,54 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     };
 
     window.removeStepOption = (sIdx, oIdx) => {
+      if ((editingWorkflow.steps[sIdx].options || []).length <= 1) {
+        showToast('Choice steps need at least 1 option.');
+        return;
+      }
       editingWorkflow.steps[sIdx].options.splice(oIdx, 1);
       renderEditorSteps();
     };
 
     window.addEditorStep = (type) => {
       const steps = editingWorkflow.steps;
+      if (type === 'complete') {
+        const existingClosingIdx = steps.findIndex(s => s.type === 'complete');
+        if (existingClosingIdx !== -1) {
+          selectPreviewStep(existingClosingIdx);
+          const cards = document.querySelectorAll('#editorStepsContainer .gf-card');
+          if (cards[existingClosingIdx]) cards[existingClosingIdx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+          showToast('Closing Message is already at the bottom of this flow!');
+          return;
+        }
+      }
+      if (type === 'calendar_slot') {
+        const existingCalIdx = steps.findIndex(s => s.type === 'calendar_slot');
+        if (existingCalIdx !== -1) {
+          selectPreviewStep(existingCalIdx);
+          const cards = document.querySelectorAll('#editorStepsContainer .gf-card');
+          if (cards[existingCalIdx]) cards[existingCalIdx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+          showToast('This flow already has a Calendar Slot step!');
+          return;
+        }
+      }
+
       const qNum = steps.filter(s => s.type !== 'complete').length + 1;
       const newId = (type === 'complete' ? 'end_' : 'q_') + (steps.length + 1) + '_' + String(Date.now()).slice(-4);
       const newStep = (type === 'complete') ? {
-        id: newId, title: 'Thank You Screen', type: 'complete',
-        message: 'Thank you, *{first_name}*! Our team will be in touch shortly.',
-        cta_label: '', cta_url: '', include_social: true,
+        id: newId, title: 'Closing Message', type: 'complete',
+        message: 'Thank you, *{first_name}*! Our *{brand}* team has received your details and will be in touch shortly.',
+        cta_label: '', cta_url: '', include_social: false,
       } : (type === 'calendar_slot') ? {
-        id: newId, title: 'Book an Appointment', type: 'calendar_slot',
+        id: newId, title: 'Book Appointment Slot', type: 'calendar_slot',
         save_to: 'qualification.appointment_slot',
-        message: "Awesome, *{first_name}*! 🎉 Let's book your *1-on-1 Discovery Meet* right here on WhatsApp.\n\nPlease select a convenient *Date* from our available calendar slots:",
+        message: "Awesome, *{first_name}*! 🎉 Let's schedule your *1-on-1 Call* right here on WhatsApp.\n\nPlease select a convenient *Date* below:",
         button_label: 'Select Date', section_title: 'Available Dates',
         options: [],
         next_step: '',
       } : {
-        id: newId, title: 'Question ' + qNum, type: type,
+        id: newId, title: 'Step ' + qNum, type: type,
         save_to: 'qualification.' + newId,
-        message: 'Type your question here...',
+        message: '',
         button_label: 'Choose Option', section_title: 'Options',
         options: type === 'text' ? [] : [
           { id: newId + '_1', title: 'Option 1', desc: '', value: 'Option 1', reaction: '', next_step: '' },
@@ -2950,7 +3352,12 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         next_step: '',
       };
 
-      // Insert new questions BEFORE the first Thank You (complete) screen so End stays at the bottom
+      if (type === 'calendar_slot') {
+        editingWorkflow.reminder_enabled = true;
+        const chk = document.getElementById('wfReminderEnabled');
+        if (chk) chk.checked = true;
+      }
+
       const endIdx = (type !== 'complete') ? steps.findIndex(s => s.type === 'complete') : -1;
       if (endIdx !== -1) {
         steps.splice(endIdx, 0, newStep);
@@ -2963,32 +3370,77 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     };
 
     window.moveStep = (idx, dir) => {
-      const target = idx + dir;
-      if (target < 0 || target >= editingWorkflow.steps.length) return;
       const arr = editingWorkflow.steps;
+      if (!arr[idx] || arr[idx].type === 'complete') return;
+      const target = idx + dir;
+      if (target < 0 || target >= arr.length || arr[target].type === 'complete') return;
       [arr[idx], arr[target]] = [arr[target], arr[idx]];
       activePreviewStepIdx = target;
       renderEditorSteps();
     };
 
     window.deleteStep = (idx) => {
-      if (!confirm('Delete this question?')) return;
+      const isClosing = editingWorkflow.steps[idx]?.type === 'complete';
+      if (!confirm(isClosing ? 'Remove the Closing Message from this flow?' : 'Delete this step?')) return;
       editingWorkflow.steps.splice(idx, 1);
       activePreviewStepIdx = Math.max(0, idx - 1);
       renderEditorSteps();
     };
 
     window.saveCurrentWorkflow = async () => {
+      normalizeEditingWorkflowSteps();
       editingWorkflow.name = document.getElementById('wfNameInput').value.trim();
       editingWorkflow.description = document.getElementById('wfDescInput').value.trim();
       editingWorkflow.keywords = document.getElementById('wfKeywordsInput').value.split(',').map(s => s.trim()).filter(Boolean);
       editingWorkflow.ad_ids = document.getElementById('wfAdIdsInput').value.split(',').map(s => s.trim()).filter(Boolean);
-      editingWorkflow.reminder_enabled = !!document.getElementById('wfReminderEnabled')?.checked;
+      const hasCal = (editingWorkflow.steps || []).some(s => s.type === 'calendar_slot');
+      editingWorkflow.reminder_enabled = hasCal && !!document.getElementById('wfReminderEnabled')?.checked;
       editingWorkflow.reminder_minutes = Math.max(5, Math.min(10080, parseInt(document.getElementById('wfReminderMins')?.value || '60', 10) || 60));
 
       if (!editingWorkflow.name) {
-        showToast('Workflow Name is required');
+        showToast('Flow Name is required');
+        document.getElementById('wfNameInput').focus();
         return;
+      }
+      if (!editingWorkflow.is_default && editingWorkflow.keywords.length === 0 && editingWorkflow.ad_ids.length === 0) {
+        showToast('Add at least one Trigger Keyword or Meta Ad ID so customers can start this flow');
+        document.getElementById('wfKeywordsInput').focus();
+        return;
+      }
+      if (!editingWorkflow.steps || editingWorkflow.steps.length === 0) {
+        showToast('Add at least one step to this flow');
+        return;
+      }
+
+      for (let i = 0; i < editingWorkflow.steps.length; i++) {
+        const st = editingWorkflow.steps[i];
+        const stepLabel = st.type === 'complete' ? 'Closing Message' : `Step ${i + 1} (${st.title || 'Untitled'})`;
+        if (!String(st.message || '').trim()) {
+          selectPreviewStep(i);
+          showToast(`${stepLabel}: WhatsApp message cannot be empty`);
+          document.getElementById(`msgArea_${i}`)?.focus();
+          return;
+        }
+        if (st.type === 'buttons' || st.type === 'list' || st.type === 'multi') {
+          const validOpts = (st.options || []).filter(o => String(o.title || '').trim() !== '');
+          if (validOpts.length === 0) {
+            selectPreviewStep(i);
+            showToast(`${stepLabel}: Add at least one option`);
+            return;
+          }
+        }
+        if (st.type === 'complete') {
+          const rawUrl = String(st.cta_url || '').trim();
+          const rawLbl = String(st.cta_label || '').trim();
+          if (rawUrl && !/^https?:\/\//i.test(rawUrl)) {
+            st.cta_url = 'https://' + rawUrl;
+          }
+          if (rawLbl && !st.cta_url) {
+            selectPreviewStep(i);
+            showToast('Closing Message: Enter a Button URL or clear the Button Label');
+            return;
+          }
+        }
       }
 
       const res = await fetch('wa-inbox.php?api=save_workflow', {
@@ -3001,7 +3453,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         editingWorkflow = JSON.parse(JSON.stringify(json.workflow));
         renderWorkflows();
         renderEditorSteps();
-        showToast('Workflow saved & published live!');
+        showToast('Flow saved & published live!');
       } else {
         showToast(json.error || 'Save failed');
       }
@@ -3167,9 +3619,20 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         const res = await fetch('wa-inbox.php?api=admin_settings', { cache: 'no-store' });
         const json = await res.json();
         if (json.ok && json.brand) {
+          brandConfig = { ...brandConfig, ...json.brand };
           document.getElementById('brandAppName').value = json.brand.app_name || 'ReachSkyline Booking';
+          document.getElementById('brandBusinessName').value = json.brand.business_name || json.brand.app_name || 'Reach Skyline';
           document.getElementById('brandSenderName').value = json.brand.sender_name || 'ReachSkyline Booking';
           document.getElementById('brandSenderEmail').value = json.brand.sender_email || 'booking@reachskyline.com';
+          document.getElementById('brandWebsiteUrl').value = json.brand.website_url ?? '';
+          document.getElementById('brandInstagramUrl').value = json.brand.instagram_url ?? '';
+          document.getElementById('brandLinkedinUrl').value = json.brand.linkedin_url ?? '';
+          document.getElementById('brandFacebookUrl').value = json.brand.facebook_url ?? '';
+          document.getElementById('brandYoutubeUrl').value = json.brand.youtube_url ?? '';
+          const gsInp = document.getElementById('googleScriptUrlInput');
+          if (gsInp) gsInp.value = json.brand.google_script_url || <?= json_encode(GOOGLE_SCRIPT_URL) ?>;
+          const calInp = document.getElementById('calendarEmailInput');
+          if (calInp) calInp.value = json.brand.calendar_email || '';
           document.getElementById('smtpHostInput').value = json.brand.smtp_host || '';
           document.getElementById('smtpPortInput').value = json.brand.smtp_port || 465;
           document.getElementById('smtpUserInput').value = json.brand.smtp_user || '';
@@ -3181,18 +3644,70 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
           }
           if (json.logo_url) {
             document.getElementById('adminLogoPreview').src = json.logo_url;
+            const prevLogo = document.getElementById('previewPhoneLogo');
+            if (prevLogo) prevLogo.src = json.logo_url;
           }
         }
       } catch {}
     };
 
+    window.copyAppsScriptCodeUI = async () => {
+      try {
+        const res = await fetch('wa-inbox.php?api=apps_script_code', { cache: 'no-store' });
+        const json = await res.json();
+        if (json.ok && json.code) {
+          await navigator.clipboard.writeText(json.code);
+          showToast('Full Apps Script code copied! Paste into Code.gs (Ctrl+V)');
+        } else {
+          showToast('Could not load Apps Script code.');
+        }
+      } catch {
+        showToast('Copy failed — open google-apps-script-multi-tab.gs directly.');
+      }
+    };
+
+    window.saveAndTestGoogleScriptUI = async () => {
+      const statusEl = document.getElementById('googleScriptStatusMsg');
+      const urlVal = document.getElementById('googleScriptUrlInput').value.trim();
+      const calVal = document.getElementById('calendarEmailInput').value.trim();
+      statusEl.style.color = 'var(--muted)';
+      statusEl.textContent = 'Saving & testing Google Sheet, Calendar, Meet & Email connection...';
+      try {
+        const res = await fetch('wa-inbox.php?api=test_google_script', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ google_script_url: urlVal, calendar_email: calVal }),
+        });
+        const json = await res.json();
+        if (json.ok && json.info) {
+          const inf = json.info;
+          const meetTxt = inf.meetApiEnabled ? '✅ Google Meet API Active' : '⚠️ Enable "Google Calendar API" under Services (+) for auto Meet links';
+          statusEl.style.color = inf.meetApiEnabled ? 'var(--primary)' : '#d97706';
+          statusEl.textContent = `Connected! Sheet: "${inf.sheet || 'OK'}" • Calendar: "${inf.calendar || 'Primary'}" • ${meetTxt} • Daily Inbox Email Quota: ${inf.mailQuota ?? 'OK'}`;
+          showToast('Google Calendar, Sheet & Direct Gmail connected!');
+        } else {
+          statusEl.style.color = '#dc2626';
+          statusEl.textContent = json.error || 'Connection failed — check Web App URL & "Who has access: Anyone"';
+        }
+      } catch {
+        statusEl.style.color = '#dc2626';
+        statusEl.textContent = 'Network error verifying Google Web App URL.';
+      }
+    };
+
     window.saveBrandingUI = async () => {
       const statusEl = document.getElementById('brandStatusMsg');
-      statusEl.textContent = 'Saving branding...';
+      statusEl.textContent = 'Saving branding & social links...';
       const fd = new FormData();
       fd.append('app_name', document.getElementById('brandAppName').value.trim());
+      fd.append('business_name', document.getElementById('brandBusinessName').value.trim());
       fd.append('sender_name', document.getElementById('brandSenderName').value.trim());
       fd.append('sender_email', document.getElementById('brandSenderEmail').value.trim());
+      fd.append('website_url', document.getElementById('brandWebsiteUrl').value.trim());
+      fd.append('instagram_url', document.getElementById('brandInstagramUrl').value.trim());
+      fd.append('linkedin_url', document.getElementById('brandLinkedinUrl').value.trim());
+      fd.append('facebook_url', document.getElementById('brandFacebookUrl').value.trim());
+      fd.append('youtube_url', document.getElementById('brandYoutubeUrl').value.trim());
       const fileInp = document.getElementById('brandLogoInput');
       if (fileInp && fileInp.files && fileInp.files[0]) {
         fd.append('logo', fileInp.files[0]);
@@ -3201,13 +3716,21 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       const json = await res.json();
       if (json.ok) {
         if (fileInp) fileInp.value = '';
+        brandConfig = { ...brandConfig, ...json.brand };
         document.getElementById('sidebarBrandName').textContent = json.brand.app_name;
         document.title = json.brand.app_name;
+        const prevBrandEl = document.getElementById('previewPhoneBrand');
+        if (prevBrandEl) prevBrandEl.textContent = json.brand.business_name || json.brand.app_name;
         if (json.logo_url) {
           document.getElementById('sidebarBrandLogo').src = json.logo_url;
           document.getElementById('adminLogoPreview').src = json.logo_url;
+          const prevLogo = document.getElementById('previewPhoneLogo');
+          if (prevLogo) prevLogo.src = json.logo_url;
+          const emptyLogo = document.getElementById('emptyInboxLogo');
+          if (emptyLogo) emptyLogo.src = json.logo_url;
         }
-        statusEl.textContent = 'Branding & logo updated across dashboard & emails!';
+        if (editingWorkflow) renderWaPhonePreview();
+        statusEl.textContent = 'Branding, logo & social links updated across dashboard, bot & emails!';
         showToast('Branding updated!');
       } else {
         statusEl.textContent = json.error || 'Could not update branding.';

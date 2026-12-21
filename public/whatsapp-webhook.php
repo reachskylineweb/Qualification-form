@@ -149,9 +149,11 @@ if (!empty($session['bot_paused']) && !in_array($lowerText, ['restart', 'reset']
 $workflows = loadWorkflows();
 
 // Determine if this starts/restarts a workflow
+// IMPORTANT: Do NOT wipe a completed lead when the customer simply replies "Thank you!" or asks a follow-up question.
+// Only start a fresh session on explicit restart, new Meta Ad click, welcome event, or an enabled workflow's Start Word.
 $isExplicitRestart = in_array($lowerText, ['restart', 'reset', 'start over'], true);
 $isNewAdClick = ($adSourceId !== '' && $session['step'] === 'completed');
-$isCompletedReentry = ($session['step'] === 'completed' && ($msgType === 'request_welcome' || $userText !== ''));
+$isCompletedReentry = ($session['step'] === 'completed' && ($msgType === 'request_welcome' || matchesWorkflowTriggerKeyword($workflows, $userText)));
 
 if ($isExplicitRestart || $isNewAdClick || $isCompletedReentry) {
     $prevMessages = $session['messages'] ?? [];
@@ -216,15 +218,29 @@ if ($session['step'] === 'start') {
     exit;
 }
 
-// CASE B: Completed state (when user sends an unexpected non-restart message if needed)
+// CASE B: Completed state — keep lead marked Completed & log follow-up messages for human team in Chat Inbox!
 if ($session['step'] === 'completed') {
-    $firstName = explode(' ', trim($session['profile']['name'] ?: 'there'))[0];
-    $bizName = $session['profile']['businessName'] ?: 'your business';
-    sendWhatsAppText(
-        $activePhoneNumberId,
-        $fromPhone,
-        "Thank you again, {$firstName}! Your details for *{$bizName}* are already saved with our team. See you on the live call! 🙌\n\n_(Reply *restart* anytime if you want to submit another enquiry.)_"
-    );
+    $politeClosers = ['ok', 'okay', 'k', 'kk', 'thanks', 'thank you', 'thankyou', 'thx', 'tnx', 'got it', 'noted', 'super', 'great', 'awesome', 'done', 'yes', 'sure', 'fine', '👍', '🙏', '🙌', '👌'];
+    $cleanReply = trim(preg_replace('/[!.,?]+/', '', $lowerText));
+    $isPoliteAck = ($cleanReply === '' || in_array($cleanReply, $politeClosers, true));
+    $alreadyAckedRecently = !empty($session['post_complete_ack_at']) && ((time() - (int)$session['post_complete_ack_at']) < 21600);
+
+    if (!$isPoliteAck && !$alreadyAckedRecently) {
+        $brand = getBrandSettings();
+        $teamName = trim((string)($brand['business_name'] ?? $brand['app_name'] ?? 'our')) ?: 'our';
+        $firstName = explode(' ', trim($session['profile']['name'] ?: 'there'))[0] ?: 'there';
+        $hasSlot = !empty($session['qualification']['appointment_slot']);
+        $session['post_complete_ack_at'] = time();
+        saveSession($sessionFile, $session);
+
+        $ackText = $hasSlot
+            ? "Thanks for your message, {$firstName}! Your appointment (*{$session['qualification']['appointment_slot']}*) is confirmed and our *{$teamName}* team has received your note here. 🙌\n\n_(Reply *restart* anytime if you want to start a new request.)_"
+            : "Thanks for your message, {$firstName}! Our *{$teamName}* team has received your note and will reply to you right here shortly. 🙌\n\n_(Reply *restart* anytime if you want to start a new request.)_";
+        sendWhatsAppText($activePhoneNumberId, $fromPhone, $ackText);
+    } else {
+        saveSession($sessionFile, $session);
+    }
+
     echo json_encode(['status' => 'ok', 'step' => 'completed']);
     exit;
 }
@@ -442,21 +458,32 @@ exit;
 // ==================== RENDER & SEND WORKFLOW STEPS ====================
 
 function renderTemplateText($text, $session, $lastAnswer = '') {
+    $brand = getBrandSettings();
     $fullName = trim((string)($session['profile']['name'] ?? 'there')) ?: 'there';
     $firstName = explode(' ', $fullName)[0] ?: 'there';
-    $company = trim((string)($session['profile']['businessName'] ?? '')) ?: 'your business';
+    $company = trim((string)($session['profile']['businessName'] ?? '')) ?: 'your company';
     $role = trim((string)($session['profile']['designation'] ?? '')) ?: 'your role';
+    $rawIndustry = trim((string)($session['profile']['businessType'] ?? ''));
+    if ($rawIndustry === 'WhatsApp Funnel Lead') $rawIndustry = '';
     $phone = trim((string)($session['profile']['phone'] ?? ''));
+    $email = trim((string)($session['profile']['email'] ?? ''));
+    $location = trim((string)($session['profile']['location'] ?? ''));
+    $bookedSlot = trim((string)($session['qualification']['appointment_slot'] ?? '')) ?: $lastAnswer;
     $meetLink = trim((string)($session['qualification']['meet_link'] ?? ''));
 
     $replacements = [
         '{first_name}'  => $firstName,
         '{name}'        => $fullName,
         '{company}'     => $company,
+        '{industry}'    => $rawIndustry ?: 'your industry',
         '{role}'        => $role,
         '{phone}'       => $phone,
+        '{email}'       => $email,
+        '{location}'    => $location,
+        '{booked_slot}' => $bookedSlot,
         '{last_answer}' => $lastAnswer,
         '{meet_link}'   => $meetLink,
+        '{brand}'       => $brand['business_name'] ?: $brand['app_name'],
     ];
     return strtr((string)$text, $replacements);
 }
@@ -567,7 +594,9 @@ function sendWorkflowStep($phoneNumberId, $to, $stepObj, &$session, $reaction = 
 }
 
 function sendCompletionStep($phoneNumberId, $to, $stepObj, $session, $reaction = '', $lastAnswer = '') {
-    if ($lastAnswer === '' && !empty($session['qualification']['appointment_slot'])) {
+    $brand = getBrandSettings();
+    $hasBookedSlot = !empty($session['qualification']['appointment_slot']);
+    if ($lastAnswer === '' && $hasBookedSlot) {
         $lastAnswer = (string)$session['qualification']['appointment_slot'];
     }
     $rawBody = renderTemplateText($stepObj['message'] ?? '', $session, $lastAnswer);
@@ -578,35 +607,40 @@ function sendCompletionStep($phoneNumberId, $to, $stepObj, $session, $reaction =
     $body = trim($reaction) !== '' ? (trim($reaction) . "\n\n" . $rawBody) : $rawBody;
 
     if (!empty($stepObj['include_social'])) {
-        $body .= "\n\n✨ *See you on the live call!*\n\n"
-            . "🌐 Website: https://reachskyline.com/\n"
-            . "📸 Instagram: https://www.instagram.com/reachskyline?avpt=OXByN3EycTIyamwx\n"
-            . "💼 LinkedIn: https://in.linkedin.com/company/reach-skyline\n"
-            . "📘 Facebook: https://www.facebook.com/reachskylinedigital/\n"
-            . "▶️ YouTube: https://youtube.com/@reachskyline?si=cl7TBcva0ZtsDiQI";
+        $socialBlock = buildBrandSocialLinksText($brand);
+        if ($socialBlock !== '') {
+            if ($hasBookedSlot) {
+                $body .= "\n\n✨ *See you on the live call!*";
+            }
+            $body .= "\n\n" . $socialBlock;
+        }
     }
 
     $ctaUrl = trim((string)($stepObj['cta_url'] ?? ''));
     $ctaLabel = trim((string)($stepObj['cta_label'] ?? 'Open Link')) ?: 'Open Link';
+    $footerBrand = safeSubStr(trim((string)($brand['business_name'] ?: $brand['app_name'])), 0, 60);
 
     if ($ctaUrl !== '') {
+        $interactive = [
+            'type' => 'cta_url',
+            'body' => ['text' => $body],
+            'action' => [
+                'name' => 'cta_url',
+                'parameters' => [
+                    'display_text' => safeSubStr($ctaLabel, 0, 20),
+                    'url' => $ctaUrl,
+                ],
+            ],
+        ];
+        if ($footerBrand !== '') {
+            $interactive['footer'] = ['text' => $footerBrand];
+        }
         $payload = [
             'messaging_product' => 'whatsapp',
             'recipient_type' => 'individual',
             'to' => $to,
             'type' => 'interactive',
-            'interactive' => [
-                'type' => 'cta_url',
-                'body' => ['text' => $body],
-                'footer' => ['text' => 'Reach Skyline • Embrace Digital'],
-                'action' => [
-                    'name' => 'cta_url',
-                    'parameters' => [
-                        'display_text' => safeSubStr($ctaLabel, 0, 20),
-                        'url' => $ctaUrl,
-                    ],
-                ],
-            ],
+            'interactive' => $interactive,
         ];
         $res = callMetaGraphApi($phoneNumberId, $payload);
         if ($res['code'] < 200 || $res['code'] >= 300) {
@@ -714,6 +748,7 @@ function markMessageAsRead($phoneNumberId, $msgId) {
 function callMetaGraphApi($phoneNumberId, $data) {
     $url = 'https://graph.facebook.com/' . WA_GRAPH_VERSION . '/' . $phoneNumberId . '/messages';
     $ch = curl_init($url);
+    applyCurlSslCompat($ch);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_POST, true);
     curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data));
@@ -813,7 +848,8 @@ function syncToGoogleSheet($session, $stage, $lastStep, $workflow = null) {
         'answersMap' => (object)$answersMap,
     ];
 
-    $ch = curl_init(GOOGLE_SCRIPT_URL);
+    $ch = curl_init(getActiveGoogleScriptUrl());
+    applyCurlSslCompat($ch);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_POST, true);
     curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($record));
@@ -1002,8 +1038,12 @@ function saveLocalBookedSlot($slotId) {
 }
 
 function fetchCalendarDays() {
-    $url = GOOGLE_SCRIPT_URL . (strpos(GOOGLE_SCRIPT_URL, '?') === false ? '?' : '&') . 'action=GET_CALENDAR_SLOTS';
+    $baseUrl = getActiveGoogleScriptUrl();
+    $calEmail = getActiveCalendarEmail();
+    $url = $baseUrl . (strpos($baseUrl, '?') === false ? '?' : '&') . 'action=GET_CALENDAR_SLOTS'
+        . ($calEmail !== '' ? ('&calendarId=' . rawurlencode($calEmail)) : '');
     $ch = curl_init($url);
+    applyCurlSslCompat($ch);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
     curl_setopt($ch, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
@@ -1179,9 +1219,11 @@ function bookCalendarSlotOnGoogle($session, $day, $slot, $workflow) {
         'workflowName' => $session['workflow_name'] ?: ($workflow['name'] ?? 'Reach Skyline Qualification Funnel'),
         'isoStart' => $slot['isoStart'] ?? '',
         'isoEnd' => $slot['isoEnd'] ?? '',
+        'calendarId' => getActiveCalendarEmail(),
     ];
 
-    $ch = curl_init(GOOGLE_SCRIPT_URL);
+    $ch = curl_init(getActiveGoogleScriptUrl());
+    applyCurlSslCompat($ch);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_POST, true);
     curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));

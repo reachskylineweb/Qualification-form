@@ -24,13 +24,26 @@ var CAL_WORK_DAYS = [1, 2, 3, 4, 5]; // 1=Mon .. 5=Fri (Sat & Sun closed, matchi
 var CAL_SLOT_HOURS = [10, 11, 12, 14, 15, 16, 17, 18]; // Available slot start hours (24h format)
 var CAL_SLOT_DURATION_MINS = 30;  // 30-min appointments (matching your Google Calendar)
 var CAL_TIMEZONE = 'Asia/Kolkata';
+var DEFAULT_SPREADSHEET_ID = '1tdxmeLZjeWG3aIy5F-CHLvD9POtc2SZC43u-iCQJRpE'; // BD-LEADS fallback if standalone
+
+function getTargetSpreadsheet_(data) {
+  if (data && data.spreadsheetId && String(data.spreadsheetId).trim() !== '') {
+    return SpreadsheetApp.openById(String(data.spreadsheetId).trim());
+  }
+  var active = SpreadsheetApp.getActiveSpreadsheet();
+  if (active) return active;
+  return SpreadsheetApp.openById(DEFAULT_SPREADSHEET_ID);
+}
 
 // ==================== PERMISSION TEST HELPER (RUN THIS ONCE!) ====================
 function authorizeCalendar() {
-  var calName = CalendarApp.getDefaultCalendar().getName();
+  var cal = CalendarApp.getDefaultCalendar();
+  var calName = cal.getName();
+  var sheetName = getTargetSpreadsheet_(null).getName();
+  var mailQuota = MailApp.getRemainingDailyQuota();
   var apiOk = (typeof Calendar !== 'undefined' && Calendar.Events);
-  Logger.log('Calendar OK: ' + calName + ' | Google Calendar API enabled: ' + apiOk);
-  return { ok: true, calendar: calName, apiEnabled: !!apiOk };
+  Logger.log('Sheet OK: ' + sheetName + ' | Calendar OK: ' + calName + ' | Google Calendar API (Meet) enabled: ' + apiOk + ' | Daily Email Quota: ' + mailQuota);
+  return { ok: true, sheet: sheetName, calendar: calName, meetApiEnabled: !!apiOk, mailQuota: mailQuota };
 }
 
 // ==================== HTTP HANDLERS ====================
@@ -38,10 +51,22 @@ function authorizeCalendar() {
 function doGet(e) {
   try {
     var action = (e && e.parameter && e.parameter.action) ? String(e.parameter.action) : '';
+    var calId = (e && e.parameter && e.parameter.calendarId) ? String(e.parameter.calendarId).trim() : '';
     if (action === 'GET_CALENDAR_SLOTS') {
-      return jsonOut_(getAvailableCalendarSlots_());
+      return jsonOut_(getAvailableCalendarSlots_(calId));
     }
-    return jsonOut_({ ok: true, service: 'Reach Skyline Sheet & Calendar API Ready' });
+    if (action === 'PING_STATUS') {
+      var cal = getTargetCalendar_(calId);
+      var apiOk = (typeof Calendar !== 'undefined' && Calendar.Events);
+      return jsonOut_({
+        ok: true,
+        sheet: getTargetSpreadsheet_(null).getName(),
+        calendar: cal ? cal.getName() : 'Default',
+        meetApiEnabled: !!apiOk,
+        mailQuota: MailApp.getRemainingDailyQuota()
+      });
+    }
+    return jsonOut_({ ok: true, service: 'Reach Skyline Sheet, Calendar, Meet & Email API Ready' });
   } catch (err) {
     return jsonOut_({ ok: false, error: String(err) });
   }
@@ -55,6 +80,10 @@ function doPost(e) {
     var raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
     var data = JSON.parse(raw);
     var action = String(data.action || 'UPSERT_LEAD');
+
+    if (action === 'SEND_EMAIL') {
+      return jsonOut_(sendEmailViaGoogle_(data));
+    }
 
     if (action === 'BOOK_CALENDAR_SLOT') {
       return jsonOut_(bookCalendarSlot_(data));
@@ -72,27 +101,68 @@ function doPost(e) {
   }
 }
 
-// ==================== GOOGLE CALENDAR SLOTS & BOOKING ====================
+// ==================== DIRECT GOOGLE PRIMARY-INBOX EMAIL SENDER (0% SPAM) ====================
 
-function getAvailableCalendarSlots_() {
-  var cal = CalendarApp.getDefaultCalendar();
+function sendEmailViaGoogle_(data) {
+  var to = String(data.to || '').trim();
+  if (!to || to.indexOf('@') === -1) {
+    return { ok: false, error: 'Valid recipient email is required' };
+  }
+  var mailOpts = {
+    to: to,
+    subject: String(data.subject || 'Booking Notification'),
+    body: String(data.plainBody || 'Please view this email in an HTML-capable email client.'),
+    htmlBody: String(data.htmlBody || data.plainBody || ''),
+    name: String(data.fromName || 'ReachSkyline Booking')
+  };
+  if (data.replyTo && String(data.replyTo).indexOf('@') !== -1) {
+    mailOpts.replyTo = String(data.replyTo).trim();
+  }
+  MailApp.sendEmail(mailOpts);
+  return {
+    ok: true,
+    emailSent: true,
+    quotaLeft: MailApp.getRemainingDailyQuota()
+  };
+}
+
+// ==================== GOOGLE CALENDAR SLOTS & BOOKING (IST TIMEZONE-SAFE) ====================
+
+function pad2_(n) {
+  return (n < 10 ? '0' : '') + n;
+}
+
+function getTargetCalendar_(calendarId) {
+  if (calendarId && calendarId.indexOf('@') !== -1) {
+    var found = CalendarApp.getCalendarById(calendarId);
+    if (found) return found;
+  }
+  return CalendarApp.getDefaultCalendar();
+}
+
+function getAvailableCalendarSlots_(calendarId) {
+  var cal = getTargetCalendar_(calendarId);
   var now = new Date();
   var minStartMs = now.getTime() + (60 * 60 * 1000); // At least 1 hour notice from now
+  var todayIstStr = Utilities.formatDate(now, CAL_TIMEZONE, 'yyyy-MM-dd');
+  var baseMidnightIst = new Date(todayIstStr + 'T00:00:00+05:30');
   var daysOut = [];
 
   for (var offset = 0; offset < CAL_DAYS_AHEAD && daysOut.length < 9; offset++) {
-    var dayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
-    var dow = dayDate.getDay();
-    if (CAL_WORK_DAYS.indexOf(dow) === -1) continue;
+    var cursorDate = new Date(baseMidnightIst.getTime() + (offset * 24 * 60 * 60 * 1000));
+    var dateStr = Utilities.formatDate(cursorDate, CAL_TIMEZONE, 'yyyy-MM-dd');
+    var isoDow = parseInt(Utilities.formatDate(cursorDate, CAL_TIMEZONE, 'u'), 10); // 1=Mon .. 7=Sun
+    var jsDow = (isoDow === 7) ? 0 : isoDow;
+    if (CAL_WORK_DAYS.indexOf(jsDow) === -1) continue;
 
-    var dayStart = new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate(), 0, 0, 0);
-    var dayEnd = new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate(), 23, 59, 59);
+    var dayStart = new Date(dateStr + 'T00:00:00+05:30');
+    var dayEnd = new Date(dateStr + 'T23:59:59+05:30');
     var events = cal.getEvents(dayStart, dayEnd);
 
     var freeSlots = [];
     for (var i = 0; i < CAL_SLOT_HOURS.length; i++) {
       var hr = CAL_SLOT_HOURS[i];
-      var slotStart = new Date(dayDate.getFullYear(), dayDate.getMonth(), dayDate.getDate(), hr, 0, 0);
+      var slotStart = new Date(dateStr + 'T' + pad2_(hr) + ':00:00+05:30');
       var slotEnd = new Date(slotStart.getTime() + CAL_SLOT_DURATION_MINS * 60 * 1000);
 
       if (slotStart.getTime() < minStartMs) continue;
@@ -100,7 +170,6 @@ function getAvailableCalendarSlots_() {
       var isBusy = false;
       for (var j = 0; j < events.length; j++) {
         var ev = events[j];
-        // Ignore transparent/free events if needed; all-day or overlapping timed events block slot
         var evStart = ev.getStartTime().getTime();
         var evEnd = ev.getEndTime().getTime();
         if (slotStart.getTime() < evEnd && slotEnd.getTime() > evStart) {
@@ -121,21 +190,23 @@ function getAvailableCalendarSlots_() {
 
     if (freeSlots.length > 0) {
       var prefix = offset === 0 ? 'Today • ' : (offset === 1 ? 'Tomorrow • ' : '');
-      var shortDate = Utilities.formatDate(dayDate, CAL_TIMEZONE, 'EEE, dd MMM');
+      var shortDate = Utilities.formatDate(dayStart, CAL_TIMEZONE, 'EEE, dd MMM');
       daysOut.push({
-        dateKey: Utilities.formatDate(dayDate, CAL_TIMEZONE, 'yyyy-MM-dd'),
+        dateKey: dateStr,
         label: prefix + shortDate,
-        displayDate: Utilities.formatDate(dayDate, CAL_TIMEZONE, 'EEE, dd MMM yyyy'),
+        displayDate: Utilities.formatDate(dayStart, CAL_TIMEZONE, 'EEE, dd MMM yyyy'),
         slots: freeSlots
       });
     }
   }
 
-  return { ok: true, timezone: CAL_TIMEZONE, days: daysOut };
+  return { ok: true, timezone: CAL_TIMEZONE, calendar: cal.getName(), days: daysOut };
 }
 
 function bookCalendarSlot_(data) {
-  var cal = CalendarApp.getDefaultCalendar();
+  var targetCalEmail = (data.calendarId && String(data.calendarId).indexOf('@') !== -1) ? String(data.calendarId).trim() : '';
+  var cal = getTargetCalendar_(targetCalEmail);
+  var apiCalTarget = targetCalEmail || 'primary';
   var slotStart = new Date(data.isoStart);
   var slotEnd = data.isoEnd ? new Date(data.isoEnd) : new Date(slotStart.getTime() + CAL_SLOT_DURATION_MINS * 60 * 1000);
 
@@ -152,11 +223,11 @@ function bookCalendarSlot_(data) {
   var custName = String(data.name || 'WhatsApp Lead');
   var custPhone = String(data.phone || '');
   var industry = String(data.industry || '');
-  var wfName = String(data.workflowName || 'Reach Skyline Qualification Funnel');
+  var wfName = String(data.workflowName || 'Qualification Funnel');
 
   var title = '1-on-1 Discovery Meet: ' + custName + (industry ? ' (' + industry + ')' : '');
   var desc = [
-    'Booked directly via Reach Skyline WhatsApp Funnel',
+    'Booked directly via WhatsApp Booking Funnel',
     'Workflow: ' + wfName,
     'Customer: ' + custName,
     'Phone / WhatsApp: +' + custPhone,
@@ -185,7 +256,7 @@ function bookCalendarSlot_(data) {
       if (data.email && String(data.email).indexOf('@') !== -1) {
         eventResource.attendees = [{ email: String(data.email) }];
       }
-      var created = Calendar.Events.insert(eventResource, 'primary', { conferenceDataVersion: 1 });
+      var created = Calendar.Events.insert(eventResource, apiCalTarget, { conferenceDataVersion: 1 });
       eventId = created.id || '';
       meetLink = created.hangoutLink || '';
       if (!meetLink && created.conferenceData && created.conferenceData.entryPoints) {
@@ -254,7 +325,7 @@ function getBaseHeadersForSource_(isWhatsApp) {
 }
 
 function syncWorkflowSchema_(data) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = getTargetSpreadsheet_(data);
   var tabName = sanitizeTabName_(data.sheetTab || data.workflowName || 'WA - Workflow');
   var qHeaders = Array.isArray(data.questionHeaders) ? data.questionHeaders.map(function (h) {
     return String(h || '').trim();
@@ -316,7 +387,7 @@ function syncWorkflowSchema_(data) {
 }
 
 function upsertLeadRow_(data) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = getTargetSpreadsheet_(data);
   var tabName = sanitizeTabName_(data.sheetTab || data.workflowName || 'Website Funnel');
   var isWhatsApp = String(data.source || '').toLowerCase() === 'whatsapp' || tabName.indexOf('WA - ') === 0;
   var baseHeaders = getBaseHeadersForSource_(isWhatsApp);
