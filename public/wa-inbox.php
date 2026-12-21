@@ -13,7 +13,21 @@ if (!defined('WA_REMINDERS_LIB_ONLY')) {
 }
 require_once __DIR__ . '/wa-reminders.php';
 
-// Public brand logo asset endpoint (safe image-only stream for login & dashboard)
+// Public brand logo & public brand metadata endpoint (safe, no secrets exposed)
+if (isset($_GET['asset']) && $_GET['asset'] === 'public_brand') {
+    $brand = getBrandSettings();
+    header('Content-Type: application/json');
+    header('Cache-Control: no-store, max-age=0');
+    echo json_encode([
+        'ok' => true,
+        'app_name' => $brand['app_name'],
+        'business_name' => $brand['business_name'],
+        'logo_url' => getBrandLogoUrlPath(),
+        'wa_phone' => WA_PHONE_DISPLAY,
+    ]);
+    exit;
+}
+
 if (isset($_GET['asset']) && $_GET['asset'] === 'logo') {
     $brand = getBrandSettings();
     $customFile = !empty($brand['logo_file']) ? (SESSIONS_DIR . '/' . basename($brand['logo_file'])) : '';
@@ -1310,7 +1324,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       </div>
       <button type="submit">Sign In to Dashboard</button>
       <div style="margin-top:14px;">
-        <a href="pricing.php" style="font-size:12.5px;color:var(--primary);font-weight:600;text-decoration:none;">View SaaS Pricing &amp; Plans →</a>
+        <a href="pricing.html" style="font-size:12.5px;color:var(--primary);font-weight:600;text-decoration:none;">View SaaS Pricing &amp; Plans →</a>
       </div>
     </form>
   </div>
@@ -1396,7 +1410,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
           </span>
         </button>
 
-        <a href="pricing.php" target="_blank" class="sb-item" style="text-decoration:none;">
+        <a href="pricing.html" target="_blank" class="sb-item" style="text-decoration:none;">
           <span class="sb-item-left">
             <span class="sb-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></span>
             <span class="sb-hide">Pricing Page ↗</span>

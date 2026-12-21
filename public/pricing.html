@@ -1,25 +1,10 @@
-<?php
-/**
- * ReachSkyline — Standalone SaaS Pricing & Plans Page
- * URL: http://127.0.0.1:8080/pricing.php (Local) | https://reachskyline.com/chat-session/pricing.php (Live)
- */
-
-require_once __DIR__ . '/wa-config.php';
-require_once __DIR__ . '/wa-usage.php';
-
-$brandCfg = getBrandSettings();
-$brandLogoUrl = getBrandLogoUrlPath();
-$appName = $brandCfg['app_name'] ?: 'ReachSkyline';
-$bizName = $brandCfg['business_name'] ?: 'Reach Skyline';
-$waPhone = defined('WA_PHONE_DISPLAY') ? WA_PHONE_DISPLAY : '917904449342';
-?>
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="icon" type="image/png" href="<?= htmlspecialchars($brandLogoUrl) ?>" />
-  <title>Pricing &amp; Plans — <?= htmlspecialchars($appName) ?></title>
+  <link rel="icon" type="image/png" id="favIconEl" href="./logo.png" />
+  <title>Pricing &amp; Plans — ReachSkyline</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -282,7 +267,7 @@ $waPhone = defined('WA_PHONE_DISPLAY') ? WA_PHONE_DISPLAY : '917904449342';
     }
     .plan-card.popular {
       border: 2px solid var(--primary);
-      padding: 25px 21px 23px; /* Compensate 2px border so inner content baselines match 1px cards */
+      padding: 25px 21px 23px;
       box-shadow: var(--shadow-pop);
       background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 135px);
     }
@@ -497,59 +482,6 @@ $waPhone = defined('WA_PHONE_DISPLAY') ? WA_PHONE_DISPLAY : '917904449342';
       color: #94a3b8;
     }
 
-    /* Zero Markup Banner */
-    .zero-markup-card {
-      margin: 40px auto 0;
-      background: linear-gradient(135deg, #064e3b 0%, #0f172a 100%);
-      color: #ffffff;
-      border-radius: 18px;
-      padding: 28px 32px;
-      display: grid;
-      grid-template-columns: 1.25fr 1fr;
-      gap: 28px;
-      align-items: center;
-      box-shadow: var(--shadow-card);
-    }
-    .zero-markup-card h3 {
-      font-size: 19px;
-      font-weight: 800;
-      margin-bottom: 8px;
-      letter-spacing: -0.01em;
-    }
-    .zero-markup-card p {
-      font-size: 13.5px;
-      color: #cbd5e1;
-      line-height: 1.6;
-    }
-    .meta-rates-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 12px;
-    }
-    .meta-rate-pill {
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      border-radius: 12px;
-      padding: 14px 10px;
-      text-align: center;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      gap: 4px;
-    }
-    .meta-rate-pill strong {
-      display: block;
-      font-size: 18px;
-      font-weight: 800;
-      color: #6ee7b7;
-      line-height: 1.1;
-    }
-    .meta-rate-pill span {
-      font-size: 11.5px;
-      color: #e2e8f0;
-      line-height: 1.35;
-    }
-
     /* Full Comparison Table */
     .section-block {
       padding: 64px 0 12px;
@@ -691,9 +623,6 @@ $waPhone = defined('WA_PHONE_DISPLAY') ? WA_PHONE_DISPLAY : '917904449342';
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 24px;
       }
-      .zero-markup-card {
-        grid-template-columns: 1fr;
-      }
     }
     @media (max-width: 640px) {
       .topbar-inner { padding: 12px 16px; }
@@ -707,12 +636,6 @@ $waPhone = defined('WA_PHONE_DISPLAY') ? WA_PHONE_DISPLAY : '917904449342';
       .plan-head, .price-box, .quota-box, .feat-group-title {
         height: auto;
       }
-      .meta-rates-grid {
-        grid-template-columns: 1fr;
-      }
-      .zero-markup-card {
-        padding: 22px 18px;
-      }
       .faq-grid {
         grid-template-columns: 1fr;
       }
@@ -724,16 +647,16 @@ $waPhone = defined('WA_PHONE_DISPLAY') ? WA_PHONE_DISPLAY : '917904449342';
   <!-- Top Navigation -->
   <header class="topbar">
     <div class="topbar-inner">
-      <a href="pricing.php" class="brand-link">
+      <a href="pricing.html" class="brand-link">
         <span class="brand-logo-pill">
-          <img src="<?= htmlspecialchars($brandLogoUrl) ?>" alt="<?= htmlspecialchars($appName) ?>" />
+          <img id="navBrandLogo" src="./logo.png" alt="ReachSkyline" />
         </span>
-        <span class="brand-name"><?= htmlspecialchars($appName) ?></span>
+        <span class="brand-name" id="navBrandName">ReachSkyline</span>
         <span class="brand-tag">WhatsApp Booking &amp; Chatbot SaaS</span>
       </a>
       <div class="nav-actions">
         <a href="wa-inbox.php" class="btn btn-outline">Studio Dashboard</a>
-        <a href="https://wa.me/<?= htmlspecialchars($waPhone) ?>?text=Hi%2C%20I%20want%20to%20book%20a%20live%20demo%20of%20<?= rawurlencode($appName) ?>" target="_blank" class="btn btn-primary">Book Live Demo</a>
+        <a href="https://wa.me/917904449342?text=Hi%2C%20I%20want%20to%20book%20a%20live%20demo%20of%20ReachSkyline" target="_blank" id="demoWaBtn" class="btn btn-primary">Book Live Demo</a>
       </div>
     </div>
   </header>
@@ -743,7 +666,7 @@ $waPhone = defined('WA_PHONE_DISPLAY') ? WA_PHONE_DISPLAY : '917904449342';
     <div class="hero-inner">
       <div class="eyebrow">
         <span class="eyebrow-dot"></span>
-        Official Meta Cloud API • 0% Message Markup • In-Chat Google Meet Booking
+        Official Meta Cloud API • Multi-Flow Automation • In-Chat Google Meet Booking
       </div>
       <h1>Simple, Transparent <span>SaaS Pricing</span> That Scales With Your Leads</h1>
       <p>
@@ -862,7 +785,7 @@ $waPhone = defined('WA_PHONE_DISPLAY') ? WA_PHONE_DISPLAY : '917904449342';
           </div>
         </div>
 
-        <a href="https://wa.me/<?= htmlspecialchars($waPhone) ?>?text=Hi%2C%20I%20want%20to%20subscribe%20to%20the%20Starter%20Plan" target="_blank" class="btn btn-dark plan-cta">Choose Starter</a>
+        <a href="https://wa.me/917904449342?text=Hi%2C%20I%20want%20to%20subscribe%20to%20the%20Starter%20Plan" target="_blank" data-wa-plan="Starter Plan" class="btn btn-dark plan-cta">Choose Starter</a>
 
         <div class="feat-group-title">Everything in Free, plus:</div>
         <ul class="feat-list">
@@ -917,7 +840,7 @@ $waPhone = defined('WA_PHONE_DISPLAY') ? WA_PHONE_DISPLAY : '917904449342';
           </div>
         </div>
 
-        <a href="https://wa.me/<?= htmlspecialchars($waPhone) ?>?text=Hi%2C%20I%20want%20to%20subscribe%20to%20the%20Medium%20Plan" target="_blank" class="btn btn-primary plan-cta">Get Medium Plan</a>
+        <a href="https://wa.me/917904449342?text=Hi%2C%20I%20want%20to%20subscribe%20to%20the%20Medium%20Plan" target="_blank" data-wa-plan="Medium Plan" class="btn btn-primary plan-cta">Get Medium Plan</a>
 
         <div class="feat-group-title">Everything in Starter, plus:</div>
         <ul class="feat-list">
@@ -971,7 +894,7 @@ $waPhone = defined('WA_PHONE_DISPLAY') ? WA_PHONE_DISPLAY : '917904449342';
           </div>
         </div>
 
-        <a href="https://wa.me/<?= htmlspecialchars($waPhone) ?>?text=Hi%2C%20I%20want%20to%20subscribe%20to%20the%20Pro%20Plan" target="_blank" class="btn btn-dark plan-cta">Upgrade to Pro</a>
+        <a href="https://wa.me/917904449342?text=Hi%2C%20I%20want%20to%20subscribe%20to%20the%20Pro%20Plan" target="_blank" data-wa-plan="Pro Plan" class="btn btn-dark plan-cta">Upgrade to Pro</a>
 
         <div class="feat-group-title">Everything in Medium, plus:</div>
         <ul class="feat-list">
@@ -1201,8 +1124,8 @@ $waPhone = defined('WA_PHONE_DISPLAY') ? WA_PHONE_DISPLAY : '917904449342';
 
       <div class="faq-grid">
         <div class="faq-card">
-          <h4>1. Do you add any markup on Meta WhatsApp message fees?</h4>
-          <p>Zero markup. You connect your own Meta WhatsApp Cloud API account. Meta gives 1,000 free service messages every month plus free 72-hour replies on Click-to-WhatsApp Ads. Beyond that, Meta bills ~₹0.115/msg directly.</p>
+          <h4>1. How can we run multiple ads or campaigns on one WhatsApp number?</h4>
+          <p>Each flow supports its own Trigger Keywords and Meta Ads Manager Ad IDs. When a customer taps an ad, the webhook routes them automatically to that campaign's specific flow and Google Sheet tab.</p>
         </div>
         <div class="faq-card">
           <h4>2. How do multi-language flows work in Medium &amp; Pro?</h4>
@@ -1221,11 +1144,41 @@ $waPhone = defined('WA_PHONE_DISPLAY') ? WA_PHONE_DISPLAY : '917904449342';
   </main>
 
   <footer class="footer">
-    &copy; <?= date('Y') ?> <strong><?= htmlspecialchars($bizName) ?></strong> • Powered by <?= htmlspecialchars($appName) ?>.
+    &copy; <span id="footerYear">2026</span> <strong id="footerBizName">Reach Skyline</strong> • Powered by <span id="footerAppName">ReachSkyline</span>.
     &nbsp;|&nbsp; <a href="wa-inbox.php" style="color:var(--primary);font-weight:600;">Sign In to Dashboard →</a>
   </footer>
 
   <script>
+    document.getElementById('footerYear').textContent = new Date().getFullYear();
+
+    // Optional live brand sync when hosted alongside wa-inbox.php (gracefully ignored if opened standalone as static HTML)
+    fetch('wa-inbox.php?asset=public_brand', { cache: 'no-store' })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (!data || !data.ok) return;
+        if (data.app_name) {
+          document.getElementById('navBrandName').textContent = data.app_name;
+          document.getElementById('footerAppName').textContent = data.app_name;
+          document.title = 'Pricing & Plans — ' + data.app_name;
+        }
+        if (data.business_name) {
+          document.getElementById('footerBizName').textContent = data.business_name;
+        }
+        if (data.logo_url) {
+          document.getElementById('navBrandLogo').src = data.logo_url;
+          document.getElementById('favIconEl').href = data.logo_url;
+        }
+        if (data.wa_phone) {
+          const appLabel = encodeURIComponent(data.app_name || 'ReachSkyline');
+          document.getElementById('demoWaBtn').href = `https://wa.me/${data.wa_phone}?text=Hi%2C%20I%20want%20to%20book%20a%20live%20demo%20of%20${appLabel}`;
+          document.querySelectorAll('[data-wa-plan]').forEach(a => {
+            const p = encodeURIComponent(a.getAttribute('data-wa-plan'));
+            a.href = `https://wa.me/${data.wa_phone}?text=Hi%2C%20I%20want%20to%20subscribe%20to%20the%20${p}`;
+          });
+        }
+      })
+      .catch(() => {});
+
     const PLAN_PRICING = {
       INR: {
         symbol: '₹',
