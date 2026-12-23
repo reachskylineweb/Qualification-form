@@ -1,4 +1,4 @@
-import { GOOGLE_SCRIPT_URL } from './otpService';
+import { GOOGLE_SCRIPT_URL, GOOGLE_SPREADSHEET_ID } from './otpService';
 
 export const META_PIXEL_ID = '1151686937053289';
 export const GA_MEASUREMENT_ID = 'G-NWH3SK1CFY';
@@ -52,6 +52,7 @@ export async function syncLeadData(stage, payload) {
   const sessionId = getOrCreateSessionId();
   const record = {
     action: 'UPSERT_LEAD',
+    spreadsheetId: GOOGLE_SPREADSHEET_ID,
     source: 'Website',
     workflowName: 'Website Funnel',
     sheetTab: 'Website Funnel',
@@ -168,6 +169,7 @@ export function syncLeadBeacon(stage, payload) {
   try {
     const record = {
       action: 'UPSERT_LEAD',
+      spreadsheetId: GOOGLE_SPREADSHEET_ID,
       source: 'Website',
       workflowName: 'Website Funnel',
       sheetTab: 'Website Funnel',

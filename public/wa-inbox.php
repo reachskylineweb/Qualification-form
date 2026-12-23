@@ -89,6 +89,7 @@ if (isset($_GET['api'])) {
             $pubBrand['sender_name'] = $brandCfg['sender_name'];
             $pubBrand['sender_email'] = $brandCfg['sender_email'];
             $pubBrand['google_script_url'] = $brandCfg['google_script_url'] ?: GOOGLE_SCRIPT_URL;
+            $pubBrand['google_sheet_id'] = $brandCfg['google_sheet_id'] ?: GOOGLE_SPREADSHEET_ID;
             $pubBrand['calendar_email'] = $brandCfg['calendar_email'];
         }
         echo json_encode([
@@ -103,6 +104,7 @@ if (isset($_GET['api'])) {
                 'reminder_template_name' => WA_REMINDER_TEMPLATE_NAME,
                 'reminder_template_lang' => WA_REMINDER_TEMPLATE_LANG,
                 'default_google_script_url' => GOOGLE_SCRIPT_URL,
+                'default_google_sheet_id' => GOOGLE_SPREADSHEET_ID,
             ] : null,
         ]);
         exit;
@@ -556,6 +558,7 @@ if (isset($_GET['api'])) {
         curl_setopt($chSchema, CURLOPT_POST, true);
         curl_setopt($chSchema, CURLOPT_POSTFIELDS, json_encode([
             'action' => 'SYNC_WORKFLOW_SCHEMA',
+            'spreadsheetId' => getActiveGoogleSpreadsheetId(),
             'workflowName' => $newRecord['name'],
             'sheetTab' => $sheetTab,
             'questionHeaders' => $qHeaders,
@@ -775,7 +778,7 @@ if (isset($_GET['api'])) {
         foreach ([
             'app_name', 'business_name', 'sender_name', 'sender_email',
             'website_url', 'instagram_url', 'linkedin_url', 'facebook_url', 'youtube_url',
-            'google_script_url', 'calendar_email',
+            'google_script_url', 'google_sheet_id', 'calendar_email',
             'smtp_host', 'smtp_user',
         ] as $fieldKey) {
             if (isset($_POST[$fieldKey])) {
@@ -841,16 +844,20 @@ if (isset($_GET['api'])) {
     if ($apiAction === 'test_google_script' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $scriptUrl = trim((string)($input['google_script_url'] ?? ''));
+        $sheetIdRaw = trim((string)($input['google_sheet_id'] ?? ''));
         $calEmail = trim((string)($input['calendar_email'] ?? ''));
         if ($scriptUrl === '' || strpos($scriptUrl, 'script.google.com/macros/s/') === false) {
             echo json_encode(['ok' => false, 'error' => 'Paste a valid Google Apps Script Web App URL (ending in /exec)']);
             exit;
         }
+        $cleanSheetId = extractGoogleSpreadsheetId($sheetIdRaw) ?: GOOGLE_SPREADSHEET_ID;
         saveBrandSettings([
             'google_script_url' => $scriptUrl,
+            'google_sheet_id' => $cleanSheetId,
             'calendar_email' => $calEmail,
         ]);
         $pingUrl = $scriptUrl . (strpos($scriptUrl, '?') === false ? '?' : '&') . 'action=PING_STATUS'
+            . '&spreadsheetId=' . rawurlencode($cleanSheetId)
             . ($calEmail !== '' ? ('&calendarId=' . rawurlencode($calEmail)) : '');
         $ch = curl_init($pingUrl);
         applyCurlSslCompat($ch);
@@ -897,6 +904,76 @@ if (isset($_GET['api'])) {
 
         saveBrandSettings(['password_hash' => password_hash($newPwd, PASSWORD_DEFAULT)]);
         echo json_encode(['ok' => true, 'message' => 'Login password updated successfully!']);
+        exit;
+    }
+
+    if ($apiAction === 'sync_all_chats_to_sheet' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        @set_time_limit(180);
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        if (!empty($input['google_sheet_id'])) {
+            saveBrandSettings(['google_sheet_id' => (string)$input['google_sheet_id']]);
+        }
+        if (!empty($input['google_script_url']) && strpos((string)$input['google_script_url'], 'script.google.com/macros/s/') !== false) {
+            saveBrandSettings(['google_script_url' => (string)$input['google_script_url']]);
+        }
+
+        $workflows = loadWorkflows();
+        $files = glob(SESSIONS_DIR . '/[0-9]*.json') ?: [];
+        // Sort oldest -> newest so rows append in clean chronological order
+        usort($files, function ($a, $b) {
+            return (@filemtime($a) ?: 0) <=> (@filemtime($b) ?: 0);
+        });
+
+        $synced = 0;
+        $failed = 0;
+        foreach ($files as $f) {
+            $s = json_decode(@file_get_contents($f), true);
+            if (!is_array($s) || empty($s['profile']['phone'])) continue;
+            if (empty($s['session_id'])) {
+                $phoneDigits = preg_replace('/\D/', '', (string)$s['profile']['phone']);
+                $s['session_id'] = 'wa_' . $phoneDigits . '_' . ((int)($s['updated_at'] ?? (@filemtime($f) ?: time())));
+            }
+
+            $wf = findWorkflowById($workflows, $s['workflow_id'] ?? '') ?: ($workflows[0] ?? getDefaultQualificationWorkflow());
+            $tag = deriveSessionLeadTag($s);
+            $step = (string)($s['step'] ?? 'start');
+
+            if ($tag === 'booked') {
+                $stage = 'BOOKED';
+                $lastStep = "WhatsApp [{$wf['name']}]: Booked (" . ($s['qualification']['appointment_slot'] ?? 'Slot Confirmed') . ")";
+            } elseif ($tag === 'completed' || $step === 'completed') {
+                $stage = 'COMPLETED';
+                $lastStep = "WhatsApp [{$wf['name']}]: Completed";
+            } elseif ($tag === 'call_requested') {
+                $stage = 'CALL_REQUESTED';
+                $lastStep = "WhatsApp [{$wf['name']}]: Call / Human Reply Requested";
+            } elseif ($tag === 'not_interested' || $step === 'closed_optout') {
+                $stage = 'CLOSED_NOT_INTERESTED';
+                $lastStep = "WhatsApp [{$wf['name']}]: Closed (Not Interested)";
+            } elseif ($tag === 'cold') {
+                $stage = 'COLD_NO_REPLY';
+                $lastStep = "WhatsApp [{$wf['name']}]: Drop-off at {$step} (Cold)";
+            } elseif ($step !== 'start') {
+                $hasAnyAnswer = !empty($s['qualification']) || (($s['profile']['businessType'] ?? '') !== '' && ($s['profile']['businessType'] ?? '') !== 'WhatsApp Funnel Lead');
+                $stage = $hasAnyAnswer ? ('CHAT_STEP_' . strtoupper($step)) : 'WA_STARTED';
+                $lastStep = "WhatsApp [{$wf['name']}]: At step {$step}";
+            } else {
+                $stage = 'WA_STARTED';
+                $lastStep = "WhatsApp [{$wf['name']}]: Started";
+            }
+
+            $origTs = (int)($s['last_user_msg_at'] ?? ($s['updated_at'] ?? (@filemtime($f) ?: time())));
+            $ok = syncSessionLeadStageToSheet($s, $stage, $lastStep, $wf, $origTs);
+            if ($ok) $synced++; else $failed++;
+        }
+
+        echo json_encode([
+            'ok' => true,
+            'total' => count($files),
+            'synced' => $synced,
+            'failed' => $failed,
+            'sheet_id' => getActiveGoogleSpreadsheetId(),
+        ]);
         exit;
     }
 

@@ -2,6 +2,10 @@ export const GOOGLE_SCRIPT_URL =
   import.meta.env.VITE_OTP_WEBHOOK_URL ||
   'https://script.google.com/macros/s/AKfycbydePgq3S00wt5SL5NFb7Lm99ZzSzopiD_p-Tl3o7FGbK4PWQIs61vWQWRTdKNmRFeg/exec';
 
+export const GOOGLE_SPREADSHEET_ID =
+  import.meta.env.VITE_GOOGLE_SPREADSHEET_ID ||
+  '1tdxmeLZjeWG3aIy5F-CHLvD9POtc2SZC43u-iCQJRpE';
+
 // WhatsScale Live Credentials
 export const WHATSSCALE_API_KEY =
   import.meta.env.VITE_WHATSSCALE_API_KEY || 'ws_S6Ky8ltrvAwCSCu_Fb9z-liOxLNRbVCn';

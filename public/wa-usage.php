@@ -26,6 +26,7 @@ function getBrandSettings() {
         'facebook_url' => 'https://www.facebook.com/reachskylinedigital/',
         'youtube_url' => 'https://youtube.com/@reachskyline',
         'google_script_url' => '',
+        'google_sheet_id' => '',
         'calendar_email' => '',
         'logo_file' => '',
         'password_hash' => '',
@@ -51,6 +52,7 @@ function getBrandSettings() {
         'facebook_url' => array_key_exists('facebook_url', $data) ? trim((string)$data['facebook_url']) : $defaults['facebook_url'],
         'youtube_url' => array_key_exists('youtube_url', $data) ? trim((string)$data['youtube_url']) : $defaults['youtube_url'],
         'google_script_url' => trim((string)($data['google_script_url'] ?? '')),
+        'google_sheet_id' => extractGoogleSpreadsheetId((string)($data['google_sheet_id'] ?? '')),
         'calendar_email' => trim((string)($data['calendar_email'] ?? '')),
         'logo_file' => basename((string)($data['logo_file'] ?? '')),
         'password_hash' => (string)($data['password_hash'] ?? ''),
@@ -66,12 +68,18 @@ function saveBrandSettings($patch) {
     $textKeys = [
         'app_name', 'business_name', 'sender_name', 'sender_email',
         'website_url', 'instagram_url', 'linkedin_url', 'facebook_url', 'youtube_url',
-        'google_script_url', 'calendar_email',
+        'google_script_url', 'google_sheet_id', 'calendar_email',
         'logo_file', 'password_hash', 'smtp_host', 'smtp_user',
     ];
     foreach ($textKeys as $k) {
         if (array_key_exists($k, $patch)) {
-            $current[$k] = $k === 'logo_file' ? basename((string)$patch[$k]) : trim((string)$patch[$k]);
+            if ($k === 'logo_file') {
+                $current[$k] = basename((string)$patch[$k]);
+            } elseif ($k === 'google_sheet_id') {
+                $current[$k] = extractGoogleSpreadsheetId((string)$patch[$k]);
+            } else {
+                $current[$k] = trim((string)$patch[$k]);
+            }
         }
     }
     if (array_key_exists('smtp_port', $patch)) {
@@ -100,6 +108,21 @@ function buildBrandSocialLinksText($brand = null) {
     if (!empty($b['facebook_url']))  $lines[] = "📘 Facebook: " . $b['facebook_url'];
     if (!empty($b['youtube_url']))   $lines[] = "▶️ YouTube: " . $b['youtube_url'];
     return implode("\n", $lines);
+}
+
+function extractGoogleSpreadsheetId($raw) {
+    $val = trim((string)$raw);
+    if ($val === '') return '';
+    if (preg_match('/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/', $val, $m)) {
+        return $m[1];
+    }
+    return preg_replace('/[^a-zA-Z0-9-_]/', '', $val);
+}
+
+function getActiveGoogleSpreadsheetId() {
+    $brand = getBrandSettings();
+    $custom = extractGoogleSpreadsheetId($brand['google_sheet_id'] ?? '');
+    return $custom !== '' ? $custom : GOOGLE_SPREADSHEET_ID;
 }
 
 function getActiveGoogleScriptUrl() {

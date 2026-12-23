@@ -56,11 +56,12 @@ function doGet(e) {
       return jsonOut_(getAvailableCalendarSlots_(calId));
     }
     if (action === 'PING_STATUS') {
+      var sheetIdParam = (e && e.parameter && e.parameter.spreadsheetId) ? String(e.parameter.spreadsheetId).trim() : '';
       var cal = getTargetCalendar_(calId);
       var apiOk = (typeof Calendar !== 'undefined' && Calendar.Events);
       return jsonOut_({
         ok: true,
-        sheet: getTargetSpreadsheet_(null).getName(),
+        sheet: getTargetSpreadsheet_(sheetIdParam ? { spreadsheetId: sheetIdParam } : null).getName(),
         calendar: cal ? cal.getName() : 'Default',
         meetApiEnabled: !!apiOk,
         mailQuota: MailApp.getRemainingDailyQuota()

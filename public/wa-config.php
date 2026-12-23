@@ -40,6 +40,11 @@ if (!defined('GOOGLE_SCRIPT_URL')) {
     define('GOOGLE_SCRIPT_URL', 'https://script.google.com/macros/s/AKfycbydePgq3S00wt5SL5NFb7Lm99ZzSzopiD_p-Tl3o7FGbK4PWQIs61vWQWRTdKNmRFeg/exec');
 }
 
+if (!defined('GOOGLE_SPREADSHEET_ID')) {
+    // Target Google Sheet ID (BD-LEADS: https://docs.google.com/spreadsheets/d/1tdxmeLZjeWG3aIy5F-CHLvD9POtc2SZC43u-iCQJRpE)
+    define('GOOGLE_SPREADSHEET_ID', '1tdxmeLZjeWG3aIy5F-CHLvD9POtc2SZC43u-iCQJRpE');
+}
+
 if (!defined('GOOGLE_CALENDAR_BOOKING_URL')) {
     define('GOOGLE_CALENDAR_BOOKING_URL', 'https://calendar.google.com/calendar/u/0/appointments/schedules/AcZssZ0y5aksSw_dtsMEvXCJePanowkKq21cmcnfk82DJJalPPuPHV9neYrUhcdj2f5R_KadDyoHcX-z');
 }

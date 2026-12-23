@@ -746,6 +746,7 @@
                 <p class="page-sub">Filter by workflow &amp; completion status, inspect answers, or jump into live WhatsApp chat.</p>
               </div>
               <div class="contacts-toolbar">
+                <button type="button" class="btn-outline" style="background:#fff;" onclick="syncAllChatsToSheetUI()">🔄 Sync All Leads to Google Sheet</button>
                 <select id="contactsWfSelect" class="field-select" style="width:auto;min-width:190px;background:#fff;" onchange="renderContactsTable()">
                   <option value="">All Workflows</option>
                 </select>
@@ -1038,6 +1039,10 @@
                   <input type="url" id="googleScriptUrlInput" class="field-input" value="" placeholder="https://script.google.com/macros/s/AKfycb.../exec" />
                 </div>
                 <div style="grid-column:1 / -1;">
+                  <label class="field-label">Target Google Sheet URL or ID (Where all WhatsApp &amp; Website leads sync live — e.g. BD-LEADS)</label>
+                  <input type="text" id="googleSheetIdInput" class="field-input" value="" placeholder="Paste Google Sheet URL or Spreadsheet ID (e.g. 1tdxmeLZjeWG3aIy5F-CHLvD9POtc2SZC43u-iCQJRpE)" />
+                </div>
+                <div style="grid-column:1 / -1;">
                   <label class="field-label">Target Google Calendar Email (Optional — leave blank to use the Apps Script owner's primary calendar)</label>
                   <input type="email" id="calendarEmailInput" class="field-input" value="" placeholder="e.g. booking@reachskyline.com (leave empty if deployed directly in that email)" />
                 </div>
@@ -1045,6 +1050,7 @@
 
               <div style="display:flex;gap:10px;flex-wrap:wrap;">
                 <button type="button" class="btn-primary" onclick="saveAndTestGoogleScriptUI()">Save &amp; Verify Google Connection</button>
+                <button type="button" class="btn-outline" onclick="syncAllChatsToSheetUI()">🔄 Sync All Inbox Leads to Google Sheet Now</button>
               </div>
               <p id="googleScriptStatusMsg" style="font-size:12px;color:var(--primary);font-weight:500;margin-top:10px;"></p>
             </div>
@@ -1296,6 +1302,7 @@
     let defaultReminderTplName = 'appointment_reminder';
     let defaultReminderTplLang = 'en';
     let defaultGoogleScriptUrl = '';
+    let defaultGoogleSheetId = '1tdxmeLZjeWG3aIy5F-CHLvD9POtc2SZC43u-iCQJRpE';
     let studioPollTimer = null;
 
     const appRoot = document.getElementById('appRoot');
@@ -3109,6 +3116,8 @@
           document.getElementById('brandYoutubeUrl').value = json.brand.youtube_url ?? '';
           const gsInp = document.getElementById('googleScriptUrlInput');
           if (gsInp) gsInp.value = json.brand.google_script_url || defaultGoogleScriptUrl;
+          const shInp = document.getElementById('googleSheetIdInput');
+          if (shInp) shInp.value = json.brand.google_sheet_id || defaultGoogleSheetId;
           const calInp = document.getElementById('calendarEmailInput');
           if (calInp) calInp.value = json.brand.calendar_email || '';
           document.getElementById('smtpHostInput').value = json.brand.smtp_host || '';
@@ -3147,6 +3156,7 @@
     window.saveAndTestGoogleScriptUI = async () => {
       const statusEl = document.getElementById('googleScriptStatusMsg');
       const urlVal = document.getElementById('googleScriptUrlInput').value.trim();
+      const sheetVal = document.getElementById('googleSheetIdInput')?.value.trim() || '';
       const calVal = document.getElementById('calendarEmailInput').value.trim();
       statusEl.style.color = 'var(--muted)';
       statusEl.textContent = 'Saving & testing Google Sheet, Calendar, Meet & Email connection...';
@@ -3154,15 +3164,15 @@
         const res = await fetch('./dashboard?api=test_google_script', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ google_script_url: urlVal, calendar_email: calVal }),
+          body: JSON.stringify({ google_script_url: urlVal, google_sheet_id: sheetVal, calendar_email: calVal }),
         });
         const json = await res.json();
         if (json.ok && json.info) {
           const inf = json.info;
           const meetTxt = inf.meetApiEnabled ? '✅ Google Meet API Active' : '⚠️ Enable "Google Calendar API" under Services (+) for auto Meet links';
           statusEl.style.color = inf.meetApiEnabled ? 'var(--primary)' : '#d97706';
-          statusEl.textContent = `Connected! Sheet: "${inf.sheet || 'OK'}" • Calendar: "${inf.calendar || 'Primary'}" • ${meetTxt} • Daily Inbox Email Quota: ${inf.mailQuota ?? 'OK'}`;
-          showToast('Google Calendar, Sheet & Direct Gmail connected!');
+          statusEl.textContent = `Connected! Target Sheet ID Saved • Calendar: "${inf.calendar || 'Primary'}" • ${meetTxt} • Daily Inbox Email Quota: ${inf.mailQuota ?? 'OK'}`;
+          showToast('Google Sheet, Calendar & Direct Gmail saved!');
         } else {
           statusEl.style.color = '#dc2626';
           statusEl.textContent = json.error || 'Connection failed — check Web App URL & "Who has access: Anyone"';
@@ -3170,6 +3180,36 @@
       } catch {
         statusEl.style.color = '#dc2626';
         statusEl.textContent = 'Network error verifying Google Web App URL.';
+      }
+    };
+
+    window.syncAllChatsToSheetUI = async () => {
+      const statusEl = document.getElementById('googleScriptStatusMsg');
+      const urlVal = document.getElementById('googleScriptUrlInput')?.value.trim() || '';
+      const sheetVal = document.getElementById('googleSheetIdInput')?.value.trim() || '';
+      showToast('Syncing all stored Chat Inbox leads to Google Sheet...');
+      if (statusEl) {
+        statusEl.style.color = 'var(--muted)';
+        statusEl.textContent = 'Syncing all stored WhatsApp Chat Inbox leads (including missed/yesterday leads) to Google Sheet...';
+      }
+      try {
+        const res = await fetch('./dashboard?api=sync_all_chats_to_sheet', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ google_script_url: urlVal, google_sheet_id: sheetVal }),
+        });
+        const json = await res.json();
+        if (json.ok) {
+          const msg = `Synced ${json.synced} / ${json.total} Chat Inbox lead(s) to Google Sheet (${json.sheet_id})!`;
+          if (statusEl) { statusEl.style.color = 'var(--primary)'; statusEl.textContent = '✅ ' + msg; }
+          showToast(`Synced ${json.synced} lead(s) to Google Sheet!`);
+        } else {
+          if (statusEl) { statusEl.style.color = '#dc2626'; statusEl.textContent = json.error || 'Sync failed.'; }
+          showToast('Sheet sync failed');
+        }
+      } catch {
+        if (statusEl) { statusEl.style.color = '#dc2626'; statusEl.textContent = 'Network error syncing leads to Google Sheet.'; }
+        showToast('Network error during Sheet sync');
       }
     };
 
@@ -3434,6 +3474,7 @@
           brandFacebookUrl: b.facebook_url,
           brandYoutubeUrl: b.youtube_url,
           googleScriptUrlInput: b.google_script_url,
+          googleSheetIdInput: b.google_sheet_id,
           calendarEmailInput: b.calendar_email,
         };
         Object.entries(mapFields).forEach(([id, val]) => {
@@ -3453,6 +3494,7 @@
         defaultReminderTplName = ch.reminder_template_name || 'appointment_reminder';
         defaultReminderTplLang = ch.reminder_template_lang || 'en';
         defaultGoogleScriptUrl = ch.default_google_script_url || '';
+        defaultGoogleSheetId = ch.default_google_sheet_id || defaultGoogleSheetId;
         const pEl = document.getElementById('chanPhoneNumberId');
         if (pEl && ch.phone_number_id) pEl.textContent = ch.phone_number_id;
         if (ch.cron_path) {

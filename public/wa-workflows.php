@@ -417,8 +417,8 @@ function buildWorkflowSheetTabName($workflowName) {
     return function_exists('mb_substr') ? mb_substr($tab, 0, 90, 'UTF-8') : substr($tab, 0, 90);
 }
 
-function syncSessionLeadStageToSheet($session, $stage, $lastStep, $workflow = null) {
-    if (!is_array($session) || empty($session['session_id'])) return;
+function syncSessionLeadStageToSheet($session, $stage, $lastStep, $workflow = null, $overrideTs = 0) {
+    if (!is_array($session) || empty($session['session_id'])) return false;
     $wfName = !empty($session['workflow_name'])
         ? $session['workflow_name']
         : ($workflow['name'] ?? 'Reach Skyline Qualification Funnel');
@@ -456,8 +456,10 @@ function syncSessionLeadStageToSheet($session, $stage, $lastStep, $workflow = nu
         }
     }
 
+    $isoTs = $overrideTs > 0 ? gmdate('c', (int)$overrideTs) : gmdate('c');
     $record = [
         'action' => 'UPSERT_LEAD',
+        'spreadsheetId' => getActiveGoogleSpreadsheetId(),
         'source' => !empty($session['ad_source_id']) ? ('WhatsApp Ad (' . $session['ad_source_id'] . ')') : 'WhatsApp',
         'workflowId' => !empty($session['workflow_id']) ? $session['workflow_id'] : ($workflow['id'] ?? 'wf_qualification'),
         'workflowName' => $wfName,
@@ -466,7 +468,7 @@ function syncSessionLeadStageToSheet($session, $stage, $lastStep, $workflow = nu
         'sessionId' => $session['session_id'],
         'stage' => $stage,
         'lastStep' => $lastStep,
-        'timestamp' => gmdate('c'),
+        'timestamp' => $isoTs,
         'profile' => $session['profile'] ?? [],
         'qualification' => $session['qualification'] ?? [],
         'answersMap' => (object)$answersMap,
@@ -479,10 +481,12 @@ function syncSessionLeadStageToSheet($session, $stage, $lastStep, $workflow = nu
     curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($record));
     curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
     curl_setopt($ch, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
-    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 4);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 8);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 12);
     curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: text/plain;charset=utf-8']);
-    curl_exec($ch);
+    $res = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
+    return ($code >= 200 && $code < 400 && $res !== false);
 }
 ?>
