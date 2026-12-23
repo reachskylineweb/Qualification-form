@@ -111,6 +111,7 @@ if (!function_exists('processDueAppointmentReminders')) {
         }
 
         $workflows = loadWorkflows();
+        $planLimits = getActiveSaasPlanState()['limits'];
         $now = time();
         $sentCount = 0;
         $failedCount = 0;
@@ -202,6 +203,12 @@ if (!function_exists('processDueAppointmentReminders')) {
             }
 
             if (!$isForced) {
+                if (empty($planLimits['meeting_reminders'])) {
+                    $qItem['status'] = 'skipped_off';
+                    $qItem['reason'] = 'Locked on current SaaS plan (Requires Medium or Pro)';
+                    $queue[] = $qItem;
+                    continue;
+                }
                 if (!$remEnabled) {
                     $qItem['status'] = 'skipped_off';
                     $qItem['reason'] = 'Reminder is turned OFF in Workflow settings';
@@ -431,6 +438,7 @@ if (!function_exists('processDueLeadFollowUps')) {
         $istHour = (int)(new DateTime('@' . $now))->setTimezone($tzIst)->format('G');
 
         $workflows = loadWorkflows();
+        $planLimits = getActiveSaasPlanState()['limits'];
         $files = glob(SESSIONS_DIR . '/*.json') ?: [];
 
         $checked = 0;
@@ -484,11 +492,16 @@ if (!function_exists('processDueLeadFollowUps')) {
             $withinFreeWindow = ($withinAd72h || $within24h);
 
             $dripSteps = $wf['drip_steps'] ?? getDefaultDripSteps();
+            $planMaxTouches = (int)($planLimits['max_drip_touches'] ?? 10);
+            $allowAd72hDrip = !empty($planLimits['ad_72h_drip']);
             $eligibleSteps = [];
             foreach ($dripSteps as $dsItem) {
                 $dm = isset($dsItem['delay_minutes']) ? (int)$dsItem['delay_minutes'] : (int)round(((float)($dsItem['delay_hours'] ?? 4)) * 60);
-                if ($withinAd72h || ($dm <= 1410 && empty($dsItem['ad_72h_only']))) {
+                if (($withinAd72h && $allowAd72hDrip) || ($dm <= 1410 && empty($dsItem['ad_72h_only']))) {
                     $eligibleSteps[] = $dsItem;
+                }
+                if (count($eligibleSteps) >= $planMaxTouches) {
+                    break;
                 }
             }
             $maxTouches = count($eligibleSteps);
@@ -527,9 +540,11 @@ if (!function_exists('processDueLeadFollowUps')) {
                 continue;
             }
 
-            if (empty($wf['drip_enabled']) && !$isForced) {
+            if ((empty($wf['drip_enabled']) || empty($planLimits['drip_enabled'])) && !$isForced) {
                 $qItem['status'] = 'skipped_off';
-                $qItem['reason'] = 'Auto Follow-Up Drip is OFF in Flow Builder';
+                $qItem['reason'] = empty($planLimits['drip_enabled'])
+                    ? 'Locked on Free Plan (Upgrade to Starter+ for Drip Follow-Ups)'
+                    : 'Auto Follow-Up Drip is OFF in Flow Builder';
                 $queue[] = $qItem;
                 continue;
             }

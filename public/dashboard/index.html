@@ -390,6 +390,45 @@
     .gf-adv-opt-row { display: grid; grid-template-columns: 130px 1fr 180px; gap: 8px; margin-top: 6px; align-items: center; }
     .contacts-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
+    /* SaaS Plan Tier Switcher & Multi-Language Modal */
+    .plan-pill-sb {
+      margin: 8px 10px 4px; padding: 8px 11px; border-radius: 10px;
+      background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%);
+      border: 1px solid #a7f3d0; cursor: pointer; display: flex; align-items: center;
+      justify-content: space-between; gap: 6px; font-size: 12px; font-weight: 700; color: #065f46;
+      transition: 0.15s;
+    }
+    .plan-pill-sb:hover { border-color: var(--primary); box-shadow: var(--shadow-sm); }
+    .plan-tier-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-top: 10px; }
+    .plan-tier-card {
+      border: 1.5px solid var(--border); border-radius: 12px; padding: 13px 14px; background: #fff;
+      cursor: pointer; transition: 0.15s; display: flex; flex-direction: column; gap: 5px; text-align: left;
+    }
+    .plan-tier-card:hover { border-color: #94a3b8; }
+    .plan-tier-card.active { border-color: var(--primary); background: var(--primary-soft); box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.14); }
+    .lock-tag {
+      display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 700;
+      padding: 2px 8px; border-radius: 999px; background: #fef3c7; color: #92400e; border: 1px solid #fcd34d;
+    }
+    .modal-overlay {
+      display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55);
+      z-index: 90; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal-box {
+      width: 100%; max-width: 620px; max-height: 90dvh; overflow-y: auto;
+      background: #fff; border-radius: 16px; border: 1px solid var(--border);
+      padding: 22px 24px; box-shadow: 0 24px 50px -12px rgba(15, 23, 42, 0.25);
+    }
+    .lang-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 9px; margin-top: 8px; }
+    .lang-pick-card {
+      border: 1.5px solid var(--border); border-radius: 11px; padding: 10px 12px; background: #fff;
+      cursor: pointer; text-align: left; transition: 0.14s; display: flex; flex-direction: column; gap: 3px;
+    }
+    .lang-pick-card:hover { border-color: #94a3b8; }
+    .lang-pick-card.active { border-color: var(--primary); background: var(--primary-soft); }
+    .lang-pick-card.locked { opacity: 0.62; background: #f8fafc; }
+
     @media (max-width: 1050px) {
       .dash-split, .editor-split { grid-template-columns: 1fr; }
       .wa-phone-mock { position: static; margin-top: 10px; }
@@ -472,6 +511,11 @@
             <div class="sb-live"><span class="sb-dot"></span> +91 79044 49342</div>
           </div>
         </div>
+      </div>
+
+      <div class="plan-pill-sb sb-hide" id="sidebarPlanPill" onclick="switchTab('admin'); setTimeout(()=>document.getElementById('superAdminPlanCard')?.scrollIntoView({behavior:'smooth'}),80);" title="Click to switch SaaS Plan Tier">
+        <span id="sidebarPlanLabel">👑 Pro Plan</span>
+        <span style="font-size:10.5px;font-weight:600;color:var(--primary);">Switch →</span>
       </div>
 
       <nav class="sb-nav">
@@ -773,10 +817,14 @@
             <div class="page-header">
               <div>
                 <h1 class="page-title">Chatbot Flows</h1>
-                <p class="page-sub">Create separate WhatsApp flows for different ads or campaigns — edit questions live without code.</p>
+                <p class="page-sub">Create separate multi-language WhatsApp flows for different ads or campaigns — edit questions live without code.</p>
               </div>
-              <button type="button" class="btn-primary" onclick="createNewWorkflow()">+ Create New Flow</button>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn-outline" onclick="openNewFlowModal('switcher')">🌐 + Language Switcher Flow</button>
+                <button type="button" class="btn-primary" onclick="openNewFlowModal('standard')">+ Create New Flow</button>
+              </div>
             </div>
+            <div id="wfPlanUsageBar" class="card-box" style="padding:12px 16px;margin-bottom:16px;background:linear-gradient(135deg,#f8fafc 0%,#ecfdf5 100%);border-color:#a7f3d0;"></div>
             <div class="wf-grid" id="workflowsGrid"></div>
           </div>
         </div>
@@ -805,6 +853,16 @@
                 <div class="gf-header-card">
                   <input type="text" id="wfNameInput" class="gf-title-input" placeholder="Untitled WhatsApp Flow" oninput="syncMetaAndPreview()" />
                   <input type="text" id="wfDescInput" class="gf-desc-input" placeholder="Internal description (for your team)" />
+
+                  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:9px 12px;margin-bottom:10px;border:1px solid var(--border);border-radius:10px;background:#f8fafc;">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <span style="font-size:12px;font-weight:700;color:var(--text);">🌐 Flow Bot Language:</span>
+                      <select id="wfLanguageSelect" class="field-select" style="width:auto;min-width:190px;padding:5px 10px;background:#fff;font-weight:600;" onchange="onEditorLanguageChange(this.value)"></select>
+                    </div>
+                    <button type="button" class="btn-outline" style="padding:5px 11px;font-size:11.5px;background:#fff;" onclick="applySelectedLanguageTemplateToEditor()">
+                      ✨ Pre-Fill Questions &amp; Drip in This Language
+                    </button>
+                  </div>
 
                   <div class="form-grid-2" style="margin-top:8px;">
                     <div>
@@ -896,8 +954,8 @@
                     </div>
                   </div>
 
-                  <div style="margin-top:10px;">
-                    <button type="button" class="gf-add-opt" style="font-size:11.5px;color:var(--muted);" onclick="document.getElementById('advAdBox').style.display = document.getElementById('advAdBox').style.display === 'none' ? 'block' : 'none'">
+                  <div style="margin-top:10px;" id="wfAdRoutingWrap">
+                    <button type="button" class="gf-add-opt" id="wfAdToggleBtn" style="font-size:11.5px;color:var(--muted);" onclick="toggleAdRoutingBoxUI()">
                       Optional: Route Specific Meta Click-to-WhatsApp Ad IDs
                     </button>
                     <div id="advAdBox" style="display:none;margin-top:6px;">
@@ -914,7 +972,7 @@
                   <button type="button" class="btn-outline" onclick="addEditorStep('buttons')">+ Quick Buttons</button>
                   <button type="button" class="btn-outline" onclick="addEditorStep('list')">+ Dropdown List</button>
                   <button type="button" class="btn-outline" onclick="addEditorStep('multi')">+ Multi-Select</button>
-                  <button type="button" class="btn-outline" onclick="addEditorStep('calendar_slot')">+ Calendar Slot</button>
+                  <button type="button" class="btn-outline" id="addCalStepBtn" onclick="addEditorStep('calendar_slot')">+ Calendar Slot</button>
                   <button type="button" class="btn-outline" id="addClosingStepBtn" onclick="addEditorStep('complete')">+ Closing Message</button>
                   <button type="button" class="btn-primary" onclick="saveCurrentWorkflow()">Save &amp; Publish Live</button>
                 </div>
@@ -942,8 +1000,37 @@
             <div class="page-header">
               <div>
                 <h1 class="page-title">Admin Settings</h1>
-                <p class="page-sub">Manage branding, logo, password, email alerts, WhatsApp links &amp; channel setup.</p>
+                <p class="page-sub">Manage SaaS plan tier simulator, branding, logo, password, email alerts, &amp; WhatsApp channel setup.</p>
               </div>
+            </div>
+
+            <!-- Card 0: Super-Admin SaaS Plan & Multi-Language Tier Controller -->
+            <div class="card-box" id="superAdminPlanCard" style="border-color:#6ee7b7;background:linear-gradient(180deg,#ffffff 0%,#f0fdf4 100%);">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
+                <div>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <h2 style="font-size:16px;font-weight:700;margin:0;">👑 SaaS Plan &amp; Multi-Language Tier Controller (Super-Admin)</h2>
+                    <span class="badge badge-done" id="adminActivePlanBadge">PRO PLAN</span>
+                  </div>
+                  <p style="font-size:12.5px;color:var(--muted);margin-top:4px;">
+                    Switch between <strong>Free</strong>, <strong>Starter</strong>, <strong>Medium</strong>, and <strong>Pro</strong> to test how plan-wise feature locks, flow quotas, and multi-language limits work for each SaaS client tier.
+                  </p>
+                </div>
+              </div>
+
+              <div class="plan-tier-grid" id="superAdminTierGrid"></div>
+
+              <div id="starterPrimaryLangBox" style="display:none;margin-top:12px;padding:10px 12px;background:#fff;border:1px solid var(--border);border-radius:10px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                  <div>
+                    <div style="font-size:12.5px;font-weight:700;color:var(--text);">Starter Plan — Assigned Single Bot Language</div>
+                    <div style="font-size:11.5px;color:var(--muted);">Starter clients can build up to 3 flows in their 1 chosen regional or English language.</div>
+                  </div>
+                  <select id="starterPrimaryLangSelect" class="field-select" style="width:auto;min-width:200px;background:#fff;font-weight:600;" onchange="changeStarterPrimaryLangUI(this.value)"></select>
+                </div>
+              </div>
+
+              <p id="planSwitchStatusMsg" style="font-size:12px;color:var(--primary);font-weight:600;margin-top:10px;"></p>
             </div>
 
             <!-- Card 1: Software Name, Logo, Brand Links & Email Sender -->
@@ -1279,6 +1366,46 @@
 
   </div>
 
+  <!-- MULTI-LANGUAGE CREATE FLOW MODAL -->
+  <div class="modal-overlay" id="newFlowModal" onclick="if(event.target===this)closeNewFlowModal()">
+    <div class="modal-box">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+        <div>
+          <h2 style="font-size:17px;font-weight:700;color:var(--text);" id="newFlowModalTitle">Create Multi-Language WhatsApp Flow</h2>
+          <p style="font-size:12.5px;color:var(--muted);margin-top:2px;">Pick a language starter pack — all questions, calendar prompts, reminders &amp; ₹0 drip follow-ups pre-fill automatically.</p>
+        </div>
+        <button type="button" class="btn-outline" style="padding:5px 10px;" onclick="closeNewFlowModal()">✕</button>
+      </div>
+
+      <div style="margin-bottom:12px;">
+        <label class="field-label">Flow Name</label>
+        <input type="text" id="newFlowNameModalInput" class="field-input" style="background:#fff;" placeholder="e.g. Tamil Consultation Funnel" />
+      </div>
+
+      <div style="margin-bottom:12px;">
+        <label class="field-label">Flow Template Mode</label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="filter-pill active" id="nfModeStandard" onclick="setNewFlowMode('standard')" style="padding:7px 12px;font-size:12px;">📋 Full Qualification &amp; Booking Flow</button>
+          <button type="button" class="filter-pill" id="nfModeSwitcher" onclick="setNewFlowMode('switcher')" style="padding:7px 12px;font-size:12px;">🌐 In-Chat Language Switcher Entry Flow (Medium+)</button>
+        </div>
+      </div>
+
+      <div id="nfLangPickerSection" style="margin-bottom:14px;">
+        <label class="field-label">Choose Bot Language Starter Pack</label>
+        <div class="lang-card-grid" id="newFlowLangGrid"></div>
+      </div>
+
+      <div id="nfSwitcherInfoBox" style="display:none;margin-bottom:14px;padding:11px 13px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;font-size:12.5px;color:#065f46;line-height:1.5;">
+        <strong>🌐 Single-Number Multi-Language Switcher:</strong> Greets the customer and shows 1-tap language buttons (e.g. <strong>English</strong>, <strong>தமிழ்</strong>, <strong>हिन्दी</strong>). Using Per-Option Branching, each button jumps straight into that language's dedicated flow!
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:10px;border-top:1px solid var(--border);">
+        <button type="button" class="btn-outline" onclick="closeNewFlowModal()">Cancel</button>
+        <button type="button" class="btn-primary" onclick="confirmCreateNewFlowFromModal()">Create &amp; Open in Flow Builder →</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toastEl"></div>
 
   <script>
@@ -1318,6 +1445,23 @@
     let defaultGoogleScriptUrl = '';
     let defaultGoogleSheetId = '1tdxmeLZjeWG3aIy5F-CHLvD9POtc2SZC43u-iCQJRpE';
     let studioPollTimer = null;
+    let saasPlanState = {
+      plan_id: 'pro',
+      primary_language: 'en',
+      monthly_leads_used: 0,
+      limits: {
+        id: 'pro', name: 'Pro', badge: 'Pro Plan', price_inr: '₹4,999/mo',
+        max_flows: 9999, max_steps_per_flow: 999, max_languages: 99, english_only: false,
+        max_monthly_leads: 999999, calendar_booking: true, multi_calendar_host: true,
+        meeting_reminders: true, custom_reminder_template: true, drip_enabled: true,
+        max_drip_touches: 10, ad_72h_drip: true, max_ad_ids: 9999,
+        whitelabel_logo: true, whitelabel_full: true, custom_smtp: true,
+      },
+      catalog: {},
+      languages: {},
+    };
+    let modalSelectedLang = 'en';
+    let modalFlowMode = 'standard';
 
     const appRoot = document.getElementById('appRoot');
     const chatListEl = document.getElementById('chatList');
@@ -1912,6 +2056,7 @@
           allWorkflows = json.workflows || [];
           workflowStats = json.stats || {};
           waPhoneDisplay = json.wa_phone_display || '917904449342';
+          if (json.plan_state) applySaasPlanState(json.plan_state);
           renderWorkflows();
           renderDashboard();
         }
@@ -1933,6 +2078,30 @@
         contactsWfSelect.value = prevCFilter;
       }
 
+      const lim = saasPlanState.limits || {};
+      const activeLangSet = new Set(allWorkflows.filter(w => w.enabled).map(w => (w.language || 'en').toLowerCase()));
+      const usageBarEl = document.getElementById('wfPlanUsageBar');
+      if (usageBarEl) {
+        const fCap = lim.max_flows >= 9000 ? 'Unlimited' : lim.max_flows;
+        const lCap = lim.max_languages >= 90 ? 'Unlimited (All Languages)' : (lim.english_only ? '1 (English Only)' : `${lim.max_languages} ${lim.max_languages === 1 ? 'Language' : 'Languages'}`);
+        const mCap = lim.max_monthly_leads >= 900000 ? 'Unlimited' : lim.max_monthly_leads.toLocaleString();
+        usageBarEl.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px;">
+              <span class="badge badge-done" style="font-size:12px;padding:4px 10px;">👑 Active Tier: ${esc(lim.name || 'Pro')} (${esc(lim.price_inr || '')})</span>
+              <span><strong>Flows:</strong> ${allWorkflows.length} / ${fCap}</span>
+              <span>•</span>
+              <span><strong>Active Bot Languages:</strong> ${activeLangSet.size} / ${lCap}</span>
+              <span>•</span>
+              <span><strong>Monthly Leads:</strong> ${(saasPlanState.monthly_leads_used || 0).toLocaleString()} / ${mCap}</span>
+            </div>
+            <button type="button" class="btn-outline" style="padding:5px 11px;font-size:11.5px;background:#fff;" onclick="switchTab('admin'); setTimeout(()=>document.getElementById('superAdminPlanCard')?.scrollIntoView({behavior:'smooth'}),80);">
+              ⚙️ Switch Plan Tier (Super-Admin)
+            </button>
+          </div>`;
+      }
+
+      const langsCatalog = saasPlanState.languages || {};
       const grid = document.getElementById('workflowsGrid');
       grid.innerHTML = allWorkflows.map(w => {
         const st = workflowStats[w.id] || { leads: 0, completed: 0 };
@@ -1942,6 +2111,8 @@
         const qCount = stepsArr.filter(s => s.type !== 'complete').length;
         const hasClosing = stepsArr.some(s => s.type === 'complete');
         const hasCal = stepsArr.some(s => s.type === 'calendar_slot');
+        const wLangCode = (w.language || 'en').toLowerCase();
+        const wLangMeta = langsCatalog[wLangCode] || { flag: '🌐', native: wLangCode.toUpperCase() };
 
         return `
           <div class="wf-card">
@@ -1954,6 +2125,7 @@
             </div>
 
             <div class="wf-meta-row">
+              <span class="badge badge-call">${esc(wLangMeta.flag)} ${esc(wLangMeta.native)}</span>
               ${w.is_default ? '<span class="badge badge-prog">Default</span>' : ''}
               <span class="badge badge-wf">${qCount} ${qCount === 1 ? 'Question' : 'Questions'}${hasClosing ? ' + Closing' : ''}</span>
               ${hasCal ? '<span class="badge badge-prog">📅 Calendar Booking</span>' : ''}
@@ -1999,61 +2171,256 @@
       editingWorkflow.steps = closing ? [...questions, closing] : questions;
     }
 
-    window.createNewWorkflow = function() {
+    function isLanguageAllowedOnCurrentPlan(langCode, editingWfId = '') {
+      const lim = saasPlanState.limits || {};
+      const code = (langCode || 'en').toLowerCase();
+      if (lim.english_only && code !== 'en') {
+        return { ok: false, reason: 'Free Plan supports English only (Upgrade to Starter+)' };
+      }
+      if ((lim.max_languages || 99) === 1 && !lim.english_only) {
+        const pLang = (saasPlanState.primary_language || 'en').toLowerCase();
+        if (code !== pLang) {
+          return { ok: false, reason: `Starter Plan allows 1 language (${pLang.toUpperCase()}). Upgrade to Medium for 3 languages.` };
+        }
+      } else if ((lim.max_languages || 99) < 90) {
+        const used = new Set(
+          allWorkflows
+            .filter(w => w.enabled && w.id !== editingWfId)
+            .map(w => (w.language || 'en').toLowerCase())
+        );
+        used.add(code);
+        if (used.size > lim.max_languages) {
+          return { ok: false, reason: `${lim.name} Plan allows up to ${lim.max_languages} active languages (Upgrade to Pro)` };
+        }
+      }
+      return { ok: true, reason: '' };
+    }
+
+    function buildWorkflowFromLanguagePack(langCode, customName = '') {
       const ts = Date.now();
+      const sfx = String(ts).slice(-3);
+      const lim = saasPlanState.limits || {};
+      const langs = saasPlanState.languages || {};
+      const pack = langs[langCode] || langs.en;
+      const tpl = pack?.starter_template || null;
       const bName = brandConfig.business_name || brandConfig.app_name || 'our team';
       const bWeb = brandConfig.website_url || '';
-      editingWorkflow = {
+      const allowCal = !!lim.calendar_booking;
+      const allowRem = !!lim.meeting_reminders;
+      const allowDrip = !!lim.drip_enabled;
+      const maxTouches = Math.max(1, lim.max_drip_touches || 4);
+
+      const q1Id = 'q1_ind_' + sfx;
+      const calId = 'book_slot_' + sfx;
+      const endId = 'end_closing_' + sfx;
+
+      const q1Opts = (tpl?.q1_opts || ['IT, SaaS & Tech', 'E-Commerce & Retail', 'Healthcare & Clinics', 'Real Estate', 'Education', 'Others']).map((title, idx) => ({
+        id: 'opt_' + (idx + 1) + '_' + sfx,
+        title,
+        desc: '',
+        value: title,
+        reaction: '',
+        next_step: '',
+      }));
+
+      const steps = [
+        {
+          id: q1Id,
+          title: tpl?.q1_title || 'Business / Industry',
+          type: 'list',
+          save_to: 'profile.businessType',
+          message: tpl?.q1_msg || `Hi {first_name}! 👋 Welcome to *{brand}*. Which *Industry* is your business in?`,
+          button_label: tpl?.q1_btn || 'Select Category',
+          section_title: tpl?.q1_title || 'Industry',
+          options: q1Opts,
+          next_step: '',
+        },
+      ];
+
+      if (allowCal) {
+        steps.push({
+          id: calId,
+          title: tpl?.cal_title || 'Book 1-on-1 Slot',
+          type: 'calendar_slot',
+          save_to: 'qualification.appointment_slot',
+          message: tpl?.cal_msg || `Awesome, *{first_name}*! 🎉 Please select a convenient *Date* below:`,
+          button_label: pack?.runtime?.select_date_btn || 'Select Date',
+          section_title: pack?.runtime?.avail_dates_sec || 'Available Dates',
+          options: [],
+          next_step: '',
+        });
+      }
+
+      steps.push({
+        id: endId,
+        title: tpl?.end_title || 'Closing Confirmation',
+        type: 'complete',
+        message: allowCal
+          ? (tpl?.end_msg || `Thank you, *{first_name}*! 🙌\n\n📅 *Your Slot:* {booked_slot}\n\nSee you on the meet! 🚀`)
+          : `Thank you, *{first_name}*! 🙌 Our *{brand}* team has received your details and will contact you shortly.`,
+        cta_label: (!allowCal && bWeb) ? ('Visit ' + bName).slice(0, 20) : '',
+        cta_url: (!allowCal && bWeb) ? bWeb : '',
+        include_social: true,
+      });
+
+      const rawDrips = Array.isArray(tpl?.drip) && tpl.drip.length ? JSON.parse(JSON.stringify(tpl.drip)) : getDefaultClientDripSteps();
+      const dripSteps = rawDrips.slice(0, maxTouches).map((d, idx) => ({
+        id: 'drip_' + (idx + 1),
+        title: 'Follow-Up #' + (idx + 1),
+        delay_minutes: d.delay_minutes || ((idx + 1) * 240),
+        delay_hours: +((d.delay_minutes || ((idx + 1) * 240)) / 60).toFixed(2),
+        delay_unit: d.delay_unit || 'hrs',
+        ad_72h_only: (d.delay_minutes || 240) > 1410,
+        message: d.message,
+        buttons: d.buttons,
+      }));
+
+      return {
         id: 'wf_' + ts,
-        name: 'New WhatsApp Flow',
-        description: 'Automated WhatsApp lead qualification flow',
+        name: customName || `${pack?.name || 'English'} Booking Flow`,
+        language: langCode,
+        description: tpl?.flow_desc || 'Automated WhatsApp lead qualification flow',
         enabled: true,
         is_default: false,
-        reminder_enabled: false,
+        reminder_enabled: allowCal && allowRem,
         reminder_minutes: 60,
-        reminder_message: "⏰ *Meeting Reminder!*\n\nHi {first_name}, looking forward to our *{brand} 1-on-1 Meet*!\n\n📅 *Date:* {slot_date}\n🕐 *Time:* {slot_time}\n🎥 *Google Meet:* {meet_link}\n\nSee you soon on the meet! 🚀",
+        reminder_message: tpl?.reminder_msg || "⏰ *Meeting Reminder!*\n\nHi {first_name}, looking forward to our *{brand} 1-on-1 Meet*!\n\n📅 *Date:* {slot_date}\n🕐 *Time:* {slot_time}\n🎥 *Google Meet:* {meet_link}\n\nSee you soon! 🚀",
         reminder_template_name: defaultReminderTplName,
         reminder_template_lang: defaultReminderTplLang,
-        drip_enabled: true,
+        drip_enabled: allowDrip,
         drip_quiet_start: 9,
         drip_quiet_end: 20,
-        drip_steps: getDefaultClientDripSteps(),
-        keywords: ['flow_' + String(ts).slice(-3)],
+        drip_steps: dripSteps,
+        keywords: [...(pack?.default_keywords || ['flow_' + sfx])].slice(0, 3),
         ad_ids: [],
-        steps: [
-          {
-            id: 'q1_company_' + String(ts).slice(-3),
-            title: 'Company Name',
-            type: 'text',
-            save_to: 'profile.businessName',
-            min_length: 2,
-            message: `Hi {first_name}! 👋 Welcome to *{brand}*. What is your *Company / Business Name*?`,
-            next_step: '',
-          },
-          {
-            id: 'q2_interest_' + String(ts).slice(-3),
-            title: 'Requirement',
-            type: 'buttons',
-            save_to: 'qualification.q2_interest_' + String(ts).slice(-3),
-            message: 'Great to connect, {first_name}! How can we help *{company}* today?',
-            options: [
-              { id: 'opt_1', title: 'Book Consultation', desc: '', value: 'Book Consultation', reaction: '', next_step: '' },
-              { id: 'opt_2', title: 'Get Pricing / Info', desc: '', value: 'Get Pricing / Info', reaction: '', next_step: '' },
-            ],
-            next_step: '',
-          },
-          {
-            id: 'end_closing_' + String(ts).slice(-3),
-            title: 'Closing Message',
-            type: 'complete',
-            message: `Thank you, *{first_name}*! Our *{brand}* team has received your details and will reach out shortly.`,
-            cta_label: bWeb ? ('Visit ' + bName).slice(0, 20) : '',
-            cta_url: bWeb,
-            include_social: false,
-          },
-        ],
+        steps,
       };
+    }
+
+    window.openNewFlowModal = function(mode = 'standard') {
+      const lim = saasPlanState.limits || {};
+      if (allWorkflows.length >= (lim.max_flows || 9999)) {
+        showToast(`🔒 ${lim.name} Plan allows up to ${lim.max_flows} flow(s). Switch to a higher plan in Admin Settings!`);
+        return;
+      }
+      modalFlowMode = mode === 'switcher' ? 'switcher' : 'standard';
+      if (modalFlowMode === 'switcher' && (lim.max_languages || 1) < 2) {
+        showToast('🔒 In-Chat Multi-Language Switcher requires Medium (3 Languages) or Pro (Unlimited Languages) Plan!');
+        modalFlowMode = 'standard';
+      }
+      const defLang = (!lim.english_only && (lim.max_languages === 1)) ? (saasPlanState.primary_language || 'en') : 'en';
+      modalSelectedLang = defLang;
+      const inp = document.getElementById('newFlowNameModalInput');
+      if (inp) inp.value = modalFlowMode === 'switcher' ? 'Multi-Language Welcome Router' : '';
+      setNewFlowMode(modalFlowMode);
+      document.getElementById('newFlowModal').classList.add('open');
+    };
+
+    window.closeNewFlowModal = function() {
+      document.getElementById('newFlowModal').classList.remove('open');
+    };
+
+    window.setNewFlowMode = function(mode) {
+      const lim = saasPlanState.limits || {};
+      if (mode === 'switcher' && (lim.max_languages || 1) < 2) {
+        showToast('🔒 Multi-Language Switcher requires Medium or Pro Plan!');
+        return;
+      }
+      modalFlowMode = mode;
+      document.getElementById('nfModeStandard')?.classList.toggle('active', mode === 'standard');
+      document.getElementById('nfModeSwitcher')?.classList.toggle('active', mode === 'switcher');
+      document.getElementById('nfLangPickerSection').style.display = mode === 'standard' ? 'block' : 'none';
+      document.getElementById('nfSwitcherInfoBox').style.display = mode === 'switcher' ? 'block' : 'none';
+      renderNewFlowLanguageCards();
+    };
+
+    function renderNewFlowLanguageCards() {
+      const grid = document.getElementById('newFlowLangGrid');
+      if (!grid) return;
+      const langs = saasPlanState.languages || {};
+      const entries = Object.values(langs);
+      if (!entries.length) return;
+      grid.innerHTML = entries.map(L => {
+        const chk = isLanguageAllowedOnCurrentPlan(L.code);
+        const isSel = modalSelectedLang === L.code;
+        return `
+          <button type="button" class="lang-pick-card ${isSel ? 'active' : ''} ${!chk.ok ? 'locked' : ''}" onclick="pickModalLanguage('${esc(L.code)}')">
+            <div style="display:flex;align-items:center;justify-content:space-between;width:100%;">
+              <span style="font-size:15px;">${esc(L.flag)} <strong style="font-size:13px;color:var(--text);">${esc(L.name)}</strong></span>
+              ${chk.ok ? (isSel ? '<span class="badge badge-done">Selected</span>' : '') : '<span class="lock-tag">🔒 Upgrade</span>'}
+            </div>
+            <div style="font-size:11.5px;color:var(--muted);">${esc(L.native)}</div>
+          </button>`;
+      }).join('');
+    }
+
+    window.pickModalLanguage = function(code) {
+      const chk = isLanguageAllowedOnCurrentPlan(code);
+      if (!chk.ok) {
+        showToast('🔒 ' + chk.reason);
+        return;
+      }
+      modalSelectedLang = code;
+      renderNewFlowLanguageCards();
+    };
+
+    window.confirmCreateNewFlowFromModal = function() {
+      const customName = document.getElementById('newFlowNameModalInput')?.value.trim() || '';
+      if (modalFlowMode === 'switcher') {
+        const ts = Date.now();
+        const taWf = allWorkflows.find(w => w.language === 'ta');
+        const enWf = allWorkflows.find(w => (w.language || 'en') === 'en');
+        const hiWf = allWorkflows.find(w => w.language === 'hi');
+        editingWorkflow = {
+          id: 'wf_' + ts,
+          name: customName || 'Multi-Language Welcome Switcher',
+          language: 'en',
+          description: 'Single-number language selector routing customers to English, Tamil, or Hindi flows',
+          enabled: true,
+          is_default: false,
+          reminder_enabled: false,
+          reminder_minutes: 60,
+          drip_enabled: false,
+          drip_quiet_start: 9,
+          drip_quiet_end: 20,
+          drip_steps: getDefaultClientDripSteps(),
+          keywords: ['menu', 'language'],
+          ad_ids: [],
+          steps: [
+            {
+              id: 'choose_lang_' + String(ts).slice(-3),
+              title: 'Preferred Language',
+              type: 'buttons',
+              save_to: 'qualification.preferred_language',
+              message: "Hi {first_name}! 👋 Welcome to *{brand}*.\n\nPlease choose your preferred language / உங்கள் மொழியை தேர்ந்தெடுக்கவும்:",
+              options: [
+                { id: 'lang_en', title: 'English', desc: '', value: 'English', reaction: '', next_step: enWf ? ('flow:' + enWf.id) : '' },
+                { id: 'lang_ta', title: 'தமிழ் (Tamil)', desc: '', value: 'Tamil', reaction: '', next_step: taWf ? ('flow:' + taWf.id) : '' },
+                { id: 'lang_hi', title: 'हिन्दी (Hindi)', desc: '', value: 'Hindi', reaction: '', next_step: hiWf ? ('flow:' + hiWf.id) : '' },
+              ],
+              _advOpen: true,
+              next_step: '',
+            },
+          ],
+        };
+        closeNewFlowModal();
+        openEditorUI();
+        showToast('Language Switcher created! Map each button to its target Language Flow under Branching.');
+        return;
+      }
+
+      const chk = isLanguageAllowedOnCurrentPlan(modalSelectedLang);
+      if (!chk.ok) {
+        showToast('🔒 ' + chk.reason);
+        return;
+      }
+      editingWorkflow = buildWorkflowFromLanguagePack(modalSelectedLang, customName);
+      closeNewFlowModal();
       openEditorUI();
+    };
+
+    window.createNewWorkflow = function() {
+      openNewFlowModal('standard');
     };
 
     window.openFlowEditor = function(wfId) {
@@ -2073,6 +2440,7 @@
       document.getElementById('wfDescInput').value = editingWorkflow.description || '';
       document.getElementById('wfKeywordsInput').value = (editingWorkflow.keywords || []).join(', ');
       document.getElementById('wfAdIdsInput').value = (editingWorkflow.ad_ids || []).join(', ');
+      populateEditorLanguageSelect();
       document.getElementById('wfReminderEnabled').checked = !!editingWorkflow.reminder_enabled;
       document.getElementById('wfReminderMins').value = editingWorkflow.reminder_minutes || 60;
       const defRemMsg = "⏰ *Meeting Reminder!*\n\nHi {first_name}, looking forward to our *{brand} 1-on-1 Meet*!\n\n📅 *Date:* {slot_date}\n🕐 *Time:* {slot_time}\n🎥 *Google Meet:* {meet_link}\n\nSee you soon on the meet! 🚀";
@@ -2090,19 +2458,117 @@
       renderDripStepsEditor();
       document.getElementById('advAdBox').style.display = (editingWorkflow.ad_ids && editingWorkflow.ad_ids.length) ? 'block' : 'none';
       updateLiveTriggerLinkPreview();
+      applyPlanLocksToEditorUI();
       renderEditorSteps();
       switchTab('editor');
     }
 
+    function populateEditorLanguageSelect() {
+      const sel = document.getElementById('wfLanguageSelect');
+      if (!sel || !editingWorkflow) return;
+      const langs = saasPlanState.languages || {};
+      const cur = (editingWorkflow.language || 'en').toLowerCase();
+      const entries = Object.values(langs);
+      if (!entries.length) {
+        sel.innerHTML = `<option value="en">🇬🇧 English</option>`;
+        return;
+      }
+      sel.innerHTML = entries.map(L => {
+        const chk = isLanguageAllowedOnCurrentPlan(L.code, editingWorkflow.id);
+        return `<option value="${esc(L.code)}" ${cur === L.code ? 'selected' : ''}>${esc(L.flag)} ${esc(L.native)}${chk.ok ? '' : ' 🔒 (Upgrade Plan)'}</option>`;
+      }).join('');
+    }
+
+    window.onEditorLanguageChange = function(newLang) {
+      if (!editingWorkflow) return;
+      const chk = isLanguageAllowedOnCurrentPlan(newLang, editingWorkflow.id);
+      if (!chk.ok) {
+        showToast('🔒 ' + chk.reason);
+        populateEditorLanguageSelect();
+        return;
+      }
+      editingWorkflow.language = newLang;
+    };
+
+    window.applySelectedLanguageTemplateToEditor = function() {
+      if (!editingWorkflow) return;
+      const lang = document.getElementById('wfLanguageSelect')?.value || editingWorkflow.language || 'en';
+      const chk = isLanguageAllowedOnCurrentPlan(lang, editingWorkflow.id);
+      if (!chk.ok) {
+        showToast('🔒 ' + chk.reason);
+        return;
+      }
+      if (!confirm(`Replace current questions, reminder & drip follow-up messages with the ${lang.toUpperCase()} starter template?`)) {
+        return;
+      }
+      const generated = buildWorkflowFromLanguagePack(lang, editingWorkflow.name);
+      editingWorkflow.language = lang;
+      editingWorkflow.description = generated.description;
+      editingWorkflow.steps = generated.steps;
+      editingWorkflow.reminder_message = generated.reminder_message;
+      editingWorkflow.drip_steps = generated.drip_steps;
+      openEditorUI();
+      showToast(`Applied ${lang.toUpperCase()} starter pack!`);
+    };
+
+    window.toggleAdRoutingBoxUI = function() {
+      const lim = saasPlanState.limits || {};
+      if (!lim.max_ad_ids) {
+        showToast('🔒 Meta Click-to-WhatsApp Ad ID routing requires Medium (up to 10 Ads) or Pro (Unlimited Ads) Plan!');
+        return;
+      }
+      const box = document.getElementById('advAdBox');
+      if (box) box.style.display = box.style.display === 'none' ? 'block' : 'none';
+    };
+
+    function applyPlanLocksToEditorUI() {
+      const lim = saasPlanState.limits || {};
+      const calBtn = document.getElementById('addCalStepBtn');
+      if (calBtn) {
+        calBtn.innerHTML = lim.calendar_booking ? '+ Calendar Slot' : '🔒 Calendar Slot (Medium+)';
+      }
+      const adBtn = document.getElementById('wfAdToggleBtn');
+      if (adBtn) {
+        adBtn.innerHTML = lim.max_ad_ids
+          ? `Optional: Route Specific Meta Click-to-WhatsApp Ad IDs (${lim.max_ad_ids >= 9000 ? 'Unlimited' : ('Up to ' + lim.max_ad_ids)})`
+          : '🔒 Route Specific Meta Click-to-WhatsApp Ad IDs (Requires Medium / Pro Plan)';
+      }
+      const dripChk = document.getElementById('wfDripEnabled');
+      if (dripChk) {
+        if (!lim.drip_enabled) {
+          dripChk.checked = false;
+          dripChk.disabled = true;
+          if (editingWorkflow) editingWorkflow.drip_enabled = false;
+        } else {
+          dripChk.disabled = false;
+        }
+      }
+      const tplNameInp = document.getElementById('wfReminderTplName');
+      const tplLangInp = document.getElementById('wfReminderTplLang');
+      if (tplNameInp) tplNameInp.disabled = !lim.custom_reminder_template;
+      if (tplLangInp) tplLangInp.disabled = !lim.custom_reminder_template;
+    }
+
     function syncReminderAvailabilityUI() {
       const hasCal = (editingWorkflow?.steps || []).some(s => s.type === 'calendar_slot');
+      const allowRemPlan = !!(saasPlanState.limits?.meeting_reminders);
       const chk = document.getElementById('wfReminderEnabled');
       const wrap = document.getElementById('wfReminderMinsWrap');
       const hint = document.getElementById('wfReminderOffHint');
       if (!chk) return;
 
-      chk.disabled = !hasCal;
-      if (!hasCal) {
+      chk.disabled = !hasCal || !allowRemPlan;
+      if (!allowRemPlan) {
+        chk.checked = false;
+        if (editingWorkflow) editingWorkflow.reminder_enabled = false;
+        if (wrap) wrap.style.display = 'none';
+        const rBox = document.getElementById('wfReminderMsgBox');
+        if (rBox) rBox.style.display = 'none';
+        if (hint) {
+          hint.style.display = 'inline';
+          hint.textContent = '🔒 Automated WhatsApp Meeting Reminders require Medium or Pro Plan';
+        }
+      } else if (!hasCal) {
         chk.checked = false;
         if (editingWorkflow) editingWorkflow.reminder_enabled = false;
         if (wrap) wrap.style.display = 'none';
@@ -2204,9 +2670,15 @@
 
     window.addDripTouchUI = function() {
       if (!editingWorkflow) return;
+      const lim = saasPlanState.limits || {};
+      if (!lim.drip_enabled) {
+        showToast('🔒 Automated Drop-Off Drip Follow-Ups require Starter, Medium, or Pro Plan!');
+        return;
+      }
+      const maxAllowed = lim.max_drip_touches || 10;
       if (!Array.isArray(editingWorkflow.drip_steps)) editingWorkflow.drip_steps = getDefaultClientDripSteps();
-      if (editingWorkflow.drip_steps.length >= 10) {
-        showToast('Maximum 10 follow-up messages per flow (to protect WhatsApp spam rating).');
+      if (editingWorkflow.drip_steps.length >= maxAllowed) {
+        showToast(`🔒 ${lim.name} Plan allows up to ${maxAllowed} drip follow-up touches. Upgrade plan for up to 10 touches!`);
         return;
       }
       const last = editingWorkflow.drip_steps[editingWorkflow.drip_steps.length - 1];
@@ -2540,8 +3012,17 @@
           return `<option value="${esc(st.id)}" ${selectedVal === st.id ? 'selected' : ''}>${esc(lbl)}</option>`;
         }).filter(Boolean).join('');
 
+        const otherFlowList = allWorkflows
+          .filter(w => w.id !== editingWorkflow.id)
+          .map(w => {
+            const fVal = 'flow:' + w.id;
+            const lCode = (w.language || 'en').toUpperCase();
+            return `<option value="${esc(fVal)}" ${selectedVal === fVal ? 'selected' : ''}>🌐 Switch to Language Flow: ${esc(w.name)} (${esc(lCode)})</option>`;
+          }).join('');
+
         return `<option value="">Next step in order</option>` +
           jumpList +
+          (otherFlowList ? `<optgroup label="Multi-Language Flow Routing">${otherFlowList}</optgroup>` : '') +
           `<option value="completed" ${selectedVal === 'completed' ? 'selected' : ''}>End Chat Immediately (Skip Closing Message)</option>`;
       };
 
@@ -2740,6 +3221,11 @@
 
     window.changeStepType = (idx, newType) => {
       const step = editingWorkflow.steps[idx];
+      if (newType === 'calendar_slot' && !saasPlanState.limits?.calendar_booking) {
+        showToast('🔒 In-Chat Google Calendar & Meet Booking requires Medium or Pro Plan!');
+        renderEditorSteps();
+        return;
+      }
       if (newType === 'calendar_slot' && editingWorkflow.steps.some((st, i) => i !== idx && st.type === 'calendar_slot')) {
         showToast('This flow already has a Calendar Slot Booker step.');
         renderEditorSteps();
@@ -2799,6 +3285,18 @@
 
     window.addEditorStep = (type) => {
       const steps = editingWorkflow.steps;
+      const lim = saasPlanState.limits || {};
+      if (type !== 'complete') {
+        const curQuestions = steps.filter(s => s.type !== 'complete').length;
+        if (curQuestions >= (lim.max_steps_per_flow || 999)) {
+          showToast(`🔒 ${lim.name} Plan allows up to ${lim.max_steps_per_flow} question steps per flow. Upgrade to Starter+ for unlimited questions!`);
+          return;
+        }
+      }
+      if (type === 'calendar_slot' && !lim.calendar_booking) {
+        showToast('🔒 In-Chat Google Calendar & Auto Google Meet Link requires Medium or Pro Plan!');
+        return;
+      }
       if (type === 'complete') {
         const existingClosingIdx = steps.findIndex(s => s.type === 'complete');
         if (existingClosingIdx !== -1) {
@@ -2883,6 +3381,7 @@
     window.saveCurrentWorkflow = async () => {
       normalizeEditingWorkflowSteps();
       editingWorkflow.name = document.getElementById('wfNameInput').value.trim();
+      editingWorkflow.language = document.getElementById('wfLanguageSelect')?.value || editingWorkflow.language || 'en';
       editingWorkflow.description = document.getElementById('wfDescInput').value.trim();
       editingWorkflow.keywords = document.getElementById('wfKeywordsInput').value.split(',').map(s => s.trim()).filter(Boolean);
       editingWorkflow.ad_ids = document.getElementById('wfAdIdsInput').value.split(',').map(s => s.trim()).filter(Boolean);
@@ -2964,7 +3463,14 @@
         body: JSON.stringify({ id, mode: 'enabled', enabled }),
       });
       const json = await res.json();
-      if (json.ok) { allWorkflows = json.workflows; renderWorkflows(); renderDashboard(); showToast(enabled ? 'Workflow enabled' : 'Workflow paused'); }
+      if (json.ok) {
+        allWorkflows = json.workflows;
+         renderWorkflows();
+        renderDashboard();
+        showToast(enabled ? 'Workflow enabled' : 'Workflow paused');
+      } else {
+        showToast(json.error || 'Plan limit reached');
+      }
     };
 
     window.setDefaultWf = async (id) => {
@@ -2974,6 +3480,7 @@
       });
       const json = await res.json();
       if (json.ok) { allWorkflows = json.workflows; renderWorkflows(); showToast('Default workflow updated'); }
+      else { showToast(json.error || 'Plan limit reached'); }
     };
 
     window.duplicateWf = async (id) => {
@@ -2983,6 +3490,7 @@
       });
       const json = await res.json();
       if (json.ok) { allWorkflows = json.workflows; renderWorkflows(); showToast('Workflow duplicated!'); }
+      else { showToast(json.error || 'Plan limit reached'); }
     };
 
     window.deleteWf = async (id) => {
@@ -3587,11 +4095,115 @@
       showLoginScreen();
     };
 
+    function applySaasPlanState(ps) {
+      if (!ps || typeof ps !== 'object') return;
+      saasPlanState = { ...saasPlanState, ...ps };
+      const lim = saasPlanState.limits || {};
+      const icons = { free: '🆓', starter: '🚀', medium: '⭐', pro: '👑' };
+      const icon = icons[saasPlanState.plan_id] || '👑';
+
+      const sbLbl = document.getElementById('sidebarPlanLabel');
+      if (sbLbl) sbLbl.textContent = `${icon} ${lim.name || 'Pro'} Plan`;
+
+      const admBadge = document.getElementById('adminActivePlanBadge');
+      if (admBadge) admBadge.textContent = `${icon} ${(lim.name || 'Pro').toUpperCase()} ACTIVE`;
+
+      renderSuperAdminPlanSwitcher();
+      applyPlanLocksToAdminUI();
+      if (editingWorkflow) {
+        populateEditorLanguageSelect();
+        applyPlanLocksToEditorUI();
+      }
+    }
+
+    function applyPlanLocksToAdminUI() {
+      const lim = saasPlanState.limits || {};
+      const lockInput = (id, allowed, lockHint) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.disabled = !allowed;
+        el.title = allowed ? '' : lockHint;
+        el.style.opacity = allowed ? '1' : '0.6';
+      };
+      lockInput('brandLogoInput', !!lim.whitelabel_logo, 'Custom Logo requires Medium or Pro Plan');
+      lockInput('brandAppName', !!lim.whitelabel_full, '100% White-Label Workspace Name requires Pro Plan');
+      lockInput('brandSenderName', !!lim.whitelabel_full, 'Custom Sender Name requires Pro Plan');
+      lockInput('brandSenderEmail', !!lim.whitelabel_full, 'Custom Domain Sender Email requires Pro Plan');
+      lockInput('calendarEmailInput', !!lim.multi_calendar_host, 'Multi-Calendar Host Email switching requires Pro Plan');
+      lockInput('smtpHostInput', !!lim.custom_smtp, 'Custom Domain SMTP requires Pro Plan');
+      lockInput('smtpPortInput', !!lim.custom_smtp, 'Custom Domain SMTP requires Pro Plan');
+      lockInput('smtpUserInput', !!lim.custom_smtp, 'Custom Domain SMTP requires Pro Plan');
+      lockInput('smtpPassInput', !!lim.custom_smtp, 'Custom Domain SMTP requires Pro Plan');
+    }
+
+    function renderSuperAdminPlanSwitcher() {
+      const grid = document.getElementById('superAdminTierGrid');
+      if (!grid) return;
+      const cat = saasPlanState.catalog || {};
+      const tiers = Object.values(cat);
+      if (!tiers.length) return;
+      const icons = { free: '🆓', starter: '🚀', medium: '⭐', pro: '👑' };
+      const summaries = {
+        free: '1 Flow (4 steps) • English Only • 50 Leads/mo • No Calendar / Drip',
+        starter: '3 Flows • Any 1 Language • 500 Leads/mo • Basic 2-Touch <24h Drip',
+        medium: '10 Flows • Up to 3 Languages • 2,500 Leads/mo • In-Chat GMeet + 4-Touch 72h Drip',
+        pro: 'Unlimited Flows & Languages • Unlimited Leads • 100% White-Label + Custom SMTP',
+      };
+      grid.innerHTML = tiers.map(t => {
+        const isAct = saasPlanState.plan_id === t.id;
+        return `
+          <button type="button" class="plan-tier-card ${isAct ? 'active' : ''}" onclick="switchSaasPlanTierUI('${esc(t.id)}')">
+            <div style="display:flex;align-items:center;justify-content:space-between;width:100%;">
+              <strong style="font-size:14px;color:var(--text);">${icons[t.id] || '👑'} ${esc(t.name)}</strong>
+              <span class="badge ${isAct ? 'badge-done' : 'badge-wf'}">${isAct ? 'Active' : esc(t.price_inr)}</span>
+            </div>
+            <div style="font-size:11.5px;color:var(--muted);line-height:1.4;">${esc(summaries[t.id] || '')}</div>
+          </button>`;
+      }).join('');
+
+      const starterBox = document.getElementById('starterPrimaryLangBox');
+      const starterSel = document.getElementById('starterPrimaryLangSelect');
+      if (starterBox && starterSel) {
+        starterBox.style.display = saasPlanState.plan_id === 'starter' ? 'block' : 'none';
+        const langs = Object.values(saasPlanState.languages || {});
+        starterSel.innerHTML = langs.map(L =>
+          `<option value="${esc(L.code)}" ${saasPlanState.primary_language === L.code ? 'selected' : ''}>${esc(L.flag)} ${esc(L.native)}</option>`
+        ).join('');
+      }
+    }
+
+    window.switchSaasPlanTierUI = async (planId, primaryLangOverride = '') => {
+      const statusEl = document.getElementById('planSwitchStatusMsg');
+      const primLang = primaryLangOverride || saasPlanState.primary_language || 'en';
+      if (statusEl) statusEl.textContent = `Switching workspace to ${planId.toUpperCase()} Plan...`;
+      try {
+        const res = await fetch(API_URL + '?api=set_plan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ plan_id: planId, primary_language: primLang }),
+        });
+        const json = await res.json();
+        if (json.ok && json.plan_state) {
+          applySaasPlanState(json.plan_state);
+          renderWorkflows();
+          if (statusEl) statusEl.textContent = `✅ Active Plan switched to ${json.plan_state.limits.name} (${json.plan_state.limits.price_inr})! Open Chatbot Flows or Flow Builder to test locks & languages.`;
+          showToast(`Switched to ${json.plan_state.limits.name} Plan!`);
+        }
+      } catch {
+        showToast('Failed to switch plan tier.');
+      }
+    };
+
+    window.changeStarterPrimaryLangUI = (langCode) => {
+      switchSaasPlanTierUI('starter', langCode);
+    };
+
     async function initStudioBootstrap() {
       try {
         const res = await fetch(API_URL + '?api=bootstrap', { cache: 'no-store' });
         const json = await res.json();
         applyBootstrapBrand(json.brand, json.logo_url, json.channel);
+        if (json.plan_state) applySaasPlanState(json.plan_state);
         if (json.authenticated) {
           startStudioSession();
         } else {

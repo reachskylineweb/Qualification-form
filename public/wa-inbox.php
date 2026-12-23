@@ -97,6 +97,10 @@ if (isset($_GET['api'])) {
             'authenticated' => $isAuthenticated,
             'logo_url' => $brandLogoUrl,
             'brand' => $pubBrand,
+            'plan_state' => $isAuthenticated ? array_merge(getActiveSaasPlanState(), [
+                'monthly_leads_used' => countCurrentMonthLeads(),
+                'languages' => getSupportedBotLanguages(),
+            ]) : null,
             'channel' => $isAuthenticated ? [
                 'phone_number_id' => WA_PHONE_NUMBER_ID,
                 'cron_path' => $cronPath,
@@ -384,7 +388,23 @@ if (isset($_GET['api'])) {
             'wa_phone_display' => WA_PHONE_DISPLAY,
             'workflows' => $workflows,
             'stats' => $stats,
+            'plan_state' => array_merge(getActiveSaasPlanState(), [
+                'monthly_leads_used' => countCurrentMonthLeads(),
+                'languages' => getSupportedBotLanguages(),
+            ]),
         ]);
+        exit;
+    }
+
+    // --- 5b. SUPER-ADMIN SAAS PLAN SWITCHER ---
+    if ($apiAction === 'set_plan' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $planId = strtolower(trim((string)($input['plan_id'] ?? 'pro')));
+        $primLang = strtolower(trim((string)($input['primary_language'] ?? 'en')));
+        $savedPlan = saveActiveSaasPlanState($planId, $primLang);
+        $savedPlan['monthly_leads_used'] = countCurrentMonthLeads();
+        $savedPlan['languages'] = getSupportedBotLanguages();
+        echo json_encode(['ok' => true, 'plan_state' => $savedPlan]);
         exit;
     }
 
@@ -494,27 +514,38 @@ if (isset($_GET['api'])) {
         $cleanKeywords = array_values(array_filter(array_map('trim', $wf['keywords'] ?? [])));
         $cleanAdIds = array_values(array_filter(array_map('trim', $wf['ad_ids'] ?? [])));
 
+        $planState = getActiveSaasPlanState();
+        $planLimits = $planState['limits'];
+        $wfLang = strtolower(trim((string)($wf['language'] ?? 'en'))) ?: 'en';
+
         $newRecord = normalizeWorkflowDripConfig([
             'id' => $wfId,
             'name' => trim((string)$wf['name']),
+            'language' => $wfLang,
             'description' => trim((string)($wf['description'] ?? '')),
             'enabled' => !isset($wf['enabled']) || !empty($wf['enabled']),
             'is_default' => $isDefault,
-            'reminder_enabled' => $hasCalendarStep && !empty($wf['reminder_enabled']),
+            'reminder_enabled' => !empty($planLimits['meeting_reminders']) && $hasCalendarStep && !empty($wf['reminder_enabled']),
             'reminder_minutes' => max(5, min(10080, (int)($wf['reminder_minutes'] ?? 60))),
             'reminder_message' => trim((string)($wf['reminder_message'] ?? '')),
-            'reminder_template_name' => trim((string)($wf['reminder_template_name'] ?? '')),
-            'reminder_template_lang' => trim((string)($wf['reminder_template_lang'] ?? '')),
-            'drip_enabled' => !array_key_exists('drip_enabled', $wf) ? true : !empty($wf['drip_enabled']),
+            'reminder_template_name' => !empty($planLimits['custom_reminder_template']) ? trim((string)($wf['reminder_template_name'] ?? '')) : WA_REMINDER_TEMPLATE_NAME,
+            'reminder_template_lang' => !empty($planLimits['custom_reminder_template']) ? trim((string)($wf['reminder_template_lang'] ?? '')) : WA_REMINDER_TEMPLATE_LANG,
+            'drip_enabled' => !empty($planLimits['drip_enabled']) && (!array_key_exists('drip_enabled', $wf) ? true : !empty($wf['drip_enabled'])),
             'drip_quiet_start' => isset($wf['drip_quiet_start']) ? (int)$wf['drip_quiet_start'] : 9,
             'drip_quiet_end' => isset($wf['drip_quiet_end']) ? (int)$wf['drip_quiet_end'] : 20,
-            'drip_steps' => is_array($wf['drip_steps'] ?? null) ? $wf['drip_steps'] : getDefaultDripSteps(),
+            'drip_steps' => array_slice(is_array($wf['drip_steps'] ?? null) ? $wf['drip_steps'] : getDefaultDripSteps(), 0, max(1, (int)($planLimits['max_drip_touches'] ?: 4))),
             'keywords' => $cleanKeywords,
             'ad_ids' => $cleanAdIds,
             'created_at' => (int)($wf['created_at'] ?? time()),
             'updated_at' => time(),
             'steps' => $cleanSteps,
         ]);
+
+        $planErr = validateWorkflowAgainstPlan($newRecord, $workflows, $planState);
+        if ($planErr !== null) {
+            echo json_encode(['ok' => false, 'plan_locked' => true, 'error' => $planErr]);
+            exit;
+        }
 
         $replaced = false;
         foreach ($workflows as $i => $existing) {
@@ -581,6 +612,19 @@ if (isset($_GET['api'])) {
         $wfId = $input['id'] ?? '';
         $mode = $input['mode'] ?? 'enabled';
         $workflows = loadWorkflows();
+        $planState = getActiveSaasPlanState();
+
+        if (($mode === 'set_default' || !empty($input['enabled']))) {
+            $cand = findWorkflowById($workflows, $wfId);
+            if ($cand) {
+                $cand['enabled'] = true;
+                $planErr = validateWorkflowAgainstPlan($cand, $workflows, $planState);
+                if ($planErr !== null) {
+                    echo json_encode(['ok' => false, 'plan_locked' => true, 'error' => $planErr]);
+                    exit;
+                }
+            }
+        }
 
         foreach ($workflows as &$wf) {
             if ($mode === 'set_default') {
@@ -602,6 +646,11 @@ if (isset($_GET['api'])) {
         $input = json_decode(file_get_contents('php://input'), true);
         $wfId = $input['id'] ?? '';
         $workflows = loadWorkflows();
+        $planLimits = getActiveSaasPlanState()['limits'];
+        if (count($workflows) >= (int)$planLimits['max_flows']) {
+            echo json_encode(['ok' => false, 'plan_locked' => true, 'error' => "Plan Limit: {$planLimits['name']} Plan allows up to {$planLimits['max_flows']} chatbot flow(s). Upgrade plan to duplicate or create more flows."]);
+            exit;
+        }
         $source = findWorkflowById($workflows, $wfId);
         if (!$source) {
             echo json_encode(['ok' => false, 'error' => 'Workflow not found']);
@@ -774,6 +823,7 @@ if (isset($_GET['api'])) {
     }
 
     if ($apiAction === 'save_branding' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $planLimits = getActiveSaasPlanState()['limits'];
         $patch = [];
         foreach ([
             'app_name', 'business_name', 'sender_name', 'sender_email',
@@ -782,21 +832,36 @@ if (isset($_GET['api'])) {
             'smtp_host', 'smtp_user',
         ] as $fieldKey) {
             if (isset($_POST[$fieldKey])) {
+                if (empty($planLimits['whitelabel_full']) && in_array($fieldKey, ['app_name', 'sender_name', 'sender_email'], true)) {
+                    continue;
+                }
+                if (empty($planLimits['custom_smtp']) && in_array($fieldKey, ['smtp_host', 'smtp_user'], true)) {
+                    continue;
+                }
+                if (empty($planLimits['multi_calendar_host']) && $fieldKey === 'calendar_email') {
+                    continue;
+                }
                 $patch[$fieldKey] = trim((string)$_POST[$fieldKey]);
             }
         }
-        if (isset($_POST['smtp_port'])) $patch['smtp_port'] = (int)$_POST['smtp_port'];
-        if (isset($_POST['smtp_pass']) && trim((string)$_POST['smtp_pass']) !== '') {
-            $patch['smtp_pass'] = (string)$_POST['smtp_pass'];
+        if (!empty($planLimits['custom_smtp'])) {
+            if (isset($_POST['smtp_port'])) $patch['smtp_port'] = (int)$_POST['smtp_port'];
+            if (isset($_POST['smtp_pass']) && trim((string)$_POST['smtp_pass']) !== '') {
+                $patch['smtp_pass'] = (string)$_POST['smtp_pass'];
+            }
         }
 
-        if (!empty($_POST['reset_logo'])) {
+        if (!empty($_POST['reset_logo']) && !empty($planLimits['whitelabel_logo'])) {
             $curBrand = getBrandSettings();
             if (!empty($curBrand['logo_file']) && file_exists(SESSIONS_DIR . '/' . $curBrand['logo_file'])) {
                 @unlink(SESSIONS_DIR . '/' . $curBrand['logo_file']);
             }
             $patch['logo_file'] = '';
         } elseif (!empty($_FILES['logo']) && ($_FILES['logo']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+            if (empty($planLimits['whitelabel_logo'])) {
+                echo json_encode(['ok' => false, 'plan_locked' => true, 'error' => 'Plan Limit: Custom Logo upload requires Medium or Pro Plan.']);
+                exit;
+            }
             $tmp = $_FILES['logo']['tmp_name'];
             $size = (int)($_FILES['logo']['size'] ?? 0);
             $ext = strtolower(pathinfo((string)($_FILES['logo']['name'] ?? ''), PATHINFO_EXTENSION));

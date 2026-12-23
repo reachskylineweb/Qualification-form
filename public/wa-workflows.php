@@ -6,6 +6,7 @@
  */
 
 require_once __DIR__ . '/wa-config.php';
+require_once __DIR__ . '/wa-plans.php';
 
 define('WORKFLOWS_FILE', SESSIONS_DIR . '/workflows.json');
 
@@ -75,6 +76,7 @@ function getDefaultDripSteps() {
 
 function normalizeWorkflowDripConfig($wf) {
     if (!is_array($wf)) return $wf;
+    $wf['language'] = strtolower(trim((string)($wf['language'] ?? 'en'))) ?: 'en';
     $remMsg = trim((string)($wf['reminder_message'] ?? ''));
     $wf['reminder_message'] = $remMsg !== '' ? $remMsg : getDefaultMeetingReminderMessage();
     $wf['reminder_template_name'] = trim((string)($wf['reminder_template_name'] ?? '')) ?: WA_REMINDER_TEMPLATE_NAME;
@@ -180,6 +182,7 @@ function getDefaultQualificationWorkflow() {
     return [
         'id' => 'wf_qualification',
         'name' => 'Reach Skyline Qualification Funnel',
+        'language' => 'en',
         'description' => 'Simple 3-step qualification flow (Greeting with Name, Type of Industry, Book Appointment, Thank You).',
         'enabled' => true,
         'is_default' => true,
@@ -373,7 +376,7 @@ function matchesWorkflowTriggerKeyword($workflows, $userText) {
 
 function getNextWorkflowStepId($workflow, $currentStepId, $overrideNextId = '') {
     if ($overrideNextId !== '') {
-        if ($overrideNextId === 'completed' || getWorkflowStepById($workflow, $overrideNextId)) {
+        if ($overrideNextId === 'completed' || strpos($overrideNextId, 'flow:') === 0 || getWorkflowStepById($workflow, $overrideNextId)) {
             return $overrideNextId;
         }
     }
@@ -386,7 +389,7 @@ function getNextWorkflowStepId($workflow, $currentStepId, $overrideNextId = '') 
 
     $explicitNext = trim((string)($cur['step']['next_step'] ?? ''));
     if ($explicitNext !== '') {
-        if ($explicitNext === 'completed' || getWorkflowStepById($workflow, $explicitNext)) {
+        if ($explicitNext === 'completed' || strpos($explicitNext, 'flow:') === 0 || getWorkflowStepById($workflow, $explicitNext)) {
             return $explicitNext;
         }
     }

@@ -188,12 +188,14 @@ $optOutPhrases = [
     'not interested', 'not right now', 'not now', 'close lead', 'close enquiry',
     'close file', 'stop', 'unsubscribe', 'no thanks', 'no thank you',
     'do not call', 'dont call', "don't call", 'dont disturb', "don't disturb",
+    'வேண்டாம்', 'முடித்துக்கொள்', 'vendaam', 'vendam',
+    'रुचि नहीं है', 'बंद करें', 'താൽപ്പര്യമില്ല', 'ఆసక్తి లేదు',
 ];
 $isOptOutAction = ($selectedId === 'drip_optout') || (
     $selectedId === ''
     && ($session['step'] ?? '') !== 'completed'
     && empty($session['qualification']['appointment_slot'])
-    && in_array($cleanLowerText, $optOutPhrases, true)
+    && (in_array($cleanLowerText, $optOutPhrases, true) || in_array(trim($userText), $optOutPhrases, true))
 );
 
 if ($isOptOutAction) {
@@ -201,6 +203,7 @@ if ($isOptOutAction) {
     $teamName = trim((string)($brand['business_name'] ?? $brand['app_name'] ?? 'our')) ?: 'our';
     $firstName = explode(' ', trim($session['profile']['name'] ?: 'there'))[0] ?: 'there';
     $wfForSync = findWorkflowById($workflows, $session['workflow_id'] ?? '') ?: pickWorkflowForIncoming($workflows, '', $adSourceId);
+    $rtSync = getBotRuntimeStrings($wfForSync['language'] ?? 'en');
 
     $session['lead_tag'] = 'not_interested';
     $session['step'] = 'closed_optout';
@@ -208,7 +211,10 @@ if ($isOptOutAction) {
     unset($session['cal_selected_date'], $session['cal_days']);
     saveSession($sessionFile, $session);
 
-    $closeMsg = "Understood, {$firstName}! 🙏 We've closed your enquiry cleanly so our *{$teamName}* team won't follow up or disturb you.\n\nWhenever you'd like to connect in the future, just send *Hi* here anytime. Wishing you all the best!";
+    $closeMsg = strtr($rtSync['optout_close'], [
+        '{first_name}' => $firstName,
+        '{brand}' => $teamName,
+    ]);
     sendWhatsAppText($activePhoneNumberId, $fromPhone, $closeMsg);
     syncToGoogleSheet($session, 'CLOSED_NOT_INTERESTED', "WhatsApp: Lead opted out ({$userText})", $wfForSync);
 
@@ -231,6 +237,7 @@ if ($isCallMeAction || $isQuestionAction) {
         $session['workflow_id'] = $wfForSync['id'];
         $session['workflow_name'] = $wfForSync['name'];
     }
+    $rtSync = getBotRuntimeStrings($wfForSync['language'] ?? 'en');
 
     $session['lead_tag'] = 'call_requested';
     $session['bot_paused'] = true;
@@ -238,11 +245,19 @@ if ($isCallMeAction || $isQuestionAction) {
     saveSession($sessionFile, $session);
 
     if ($isCallMeAction) {
-        $replyMsg = "Sure thing, *{$firstName}*! 📞 We've notified our *{$teamName}* team to call you on *+{$fromPhone}*.\n\nIf you have a preferred time to speak, feel free to drop a quick note right here!";
+        $replyMsg = strtr($rtSync['callme_ack'], [
+            '{first_name}' => $firstName,
+            '{brand}' => $teamName,
+            '{phone}' => $fromPhone,
+        ]);
         $sheetStage = 'CALL_REQUESTED';
         $actionLabel = 'Call Requested';
     } else {
-        $replyMsg = "Happy to help, *{$firstName}*! 💬 Please type your question right here — we've paused the automated bot so a specialist from *{$teamName}* can reply to you personally.";
+        $replyMsg = strtr($rtSync['question_ack'], [
+            '{first_name}' => $firstName,
+            '{brand}' => $teamName,
+            '{phone}' => $fromPhone,
+        ]);
         $sheetStage = 'HUMAN_QUESTION';
         $actionLabel = 'Question / Human Chat';
     }
@@ -281,7 +296,7 @@ if ($selectedId === 'drip_book') {
     if ($targetStep) {
         $session['step'] = $targetStep['id'];
         saveSession($sessionFile, $session);
-        sendWorkflowStep($activePhoneNumberId, $fromPhone, $targetStep, $session, '');
+        sendWorkflowStep($activePhoneNumberId, $fromPhone, $targetStep, $session, '', $wfForBook['language'] ?? 'en');
         saveSession($sessionFile, $session);
         syncToGoogleSheet($session, 'BOOKING_STARTED', "WhatsApp [{$wfForBook['name']}]: 1-Tap Direct Slot Picker", $wfForBook);
         echo json_encode(['status' => 'ok', 'workflow' => $wfForBook['id'], 'step' => $session['step']]);
@@ -293,7 +308,17 @@ if ($selectedId === 'drip_book') {
 
 // CASE A: Start a fresh workflow!
 if ($session['step'] === 'start') {
-    $workflow = pickWorkflowForIncoming($workflows, $userText, $adSourceId);
+    $planState = getActiveSaasPlanState();
+    $planLimits = $planState['limits'];
+    if (countCurrentMonthLeads() > (int)$planLimits['max_monthly_leads']) {
+        saveSession($sessionFile, $session);
+        logWebhookDebug("Bot paused: plan monthly lead limit ({$planLimits['max_monthly_leads']}) reached for {$fromPhone}");
+        echo json_encode(['status' => 'plan_monthly_leads_limit']);
+        exit;
+    }
+
+    $workflow = pickWorkflowForIncoming($workflows, $userText, empty($planLimits['max_ad_ids']) ? '' : $adSourceId);
+    $wfLang = $workflow['language'] ?? 'en';
     $steps = $workflow['steps'] ?? [];
     $firstStep = $steps[0] ?? null;
 
@@ -323,7 +348,7 @@ if ($session['step'] === 'start') {
         $session['lead_tag'] = 'open';
         $session['drip_stopped'] = false;
         saveSession($sessionFile, $session);
-        sendWorkflowStep($activePhoneNumberId, $fromPhone, $firstStep, $session, '');
+        sendWorkflowStep($activePhoneNumberId, $fromPhone, $firstStep, $session, '', $wfLang);
         syncToGoogleSheet($session, 'WA_STARTED', "WhatsApp [{$workflow['name']}]: Started ({$firstStep['title']})", $workflow);
     }
 
@@ -385,6 +410,8 @@ if (!$workflow) {
     $session['workflow_name'] = $workflow['name'];
 }
 
+$wfLang = $workflow['language'] ?? 'en';
+$rt = getBotRuntimeStrings($wfLang);
 $curStepId = $session['step'];
 $curInfo = getWorkflowStepById($workflow, $curStepId);
 
@@ -394,7 +421,7 @@ if (!$curInfo) {
     if ($firstStep) {
         $session['step'] = $firstStep['id'];
         saveSession($sessionFile, $session);
-        sendWorkflowStep($activePhoneNumberId, $fromPhone, $firstStep, $session, '');
+        sendWorkflowStep($activePhoneNumberId, $fromPhone, $firstStep, $session, '', $wfLang);
     }
     echo json_encode(['status' => 'step_reset_to_start']);
     exit;
@@ -411,7 +438,7 @@ if ($stepType === 'text') {
     $minLen = max(1, (int)($stepObj['min_length'] ?? 2));
     if (safeStrLen($userText) < $minLen) {
         $promptName = $stepObj['title'] ?: 'your reply';
-        sendWhatsAppText($activePhoneNumberId, $fromPhone, "Please reply with valid *{$promptName}* so we can continue.");
+        sendWhatsAppText($activePhoneNumberId, $fromPhone, strtr($rt['reprompt_text'], ['{field}' => $promptName]));
         echo json_encode(['status' => 'validation_reprompt']);
         exit;
     }
@@ -432,14 +459,14 @@ if ($stepType === 'text') {
     if ($selDateKey === '') {
         $matchedDay = findMatchedCalendarDay($days, $selectedId, $userText);
         if (!$matchedDay) {
-            sendCalendarDatePicker($activePhoneNumberId, $fromPhone, "Please select a valid *Date* from the list below 👇", $days);
+            sendCalendarDatePicker($activePhoneNumberId, $fromPhone, $rt['reprompt_date'], $days, $wfLang);
             saveSession($sessionFile, $session);
             echo json_encode(['status' => 'cal_date_reprompt']);
             exit;
         }
         $session['cal_selected_date'] = $matchedDay['dateKey'];
         saveSession($sessionFile, $session);
-        sendCalendarTimePicker($activePhoneNumberId, $fromPhone, $matchedDay);
+        sendCalendarTimePicker($activePhoneNumberId, $fromPhone, $matchedDay, '', $wfLang);
         echo json_encode(['status' => 'cal_date_picked', 'date' => $matchedDay['dateKey']]);
         exit;
     }
@@ -450,7 +477,7 @@ if ($stepType === 'text') {
         $session['cal_days'] = $days;
         $session['cal_selected_date'] = '';
         saveSession($sessionFile, $session);
-        sendCalendarDatePicker($activePhoneNumberId, $fromPhone, "No problem! Please choose another *Date* below 📅", $days);
+        sendCalendarDatePicker($activePhoneNumberId, $fromPhone, $rt['reprompt_date'], $days, $wfLang);
         echo json_encode(['status' => 'cal_back_to_dates']);
         exit;
     }
@@ -467,7 +494,7 @@ if ($stepType === 'text') {
         $session['cal_days'] = $days;
         $session['cal_selected_date'] = '';
         saveSession($sessionFile, $session);
-        sendCalendarDatePicker($activePhoneNumberId, $fromPhone, "Please select an available *Date* below 👇", $days);
+        sendCalendarDatePicker($activePhoneNumberId, $fromPhone, $rt['reprompt_date'], $days, $wfLang);
         echo json_encode(['status' => 'cal_day_missing_reprompt']);
         exit;
     }
@@ -475,7 +502,7 @@ if ($stepType === 'text') {
     $slots = $activeDay['slots'] ?? [];
     $matchedSlot = findMatchedCalendarSlot($slots, $selectedId, $userText);
     if (!$matchedSlot) {
-        sendCalendarTimePicker($activePhoneNumberId, $fromPhone, $activeDay, "Please pick one of the available times below 👇");
+        sendCalendarTimePicker($activePhoneNumberId, $fromPhone, $activeDay, $rt['reprompt_time'], $wfLang);
         echo json_encode(['status' => 'cal_time_reprompt']);
         exit;
     }
@@ -488,7 +515,7 @@ if ($stepType === 'text') {
             if (($d['dateKey'] ?? '') === $selDateKey) { $activeDay = $d; break; }
         }
         saveSession($sessionFile, $session);
-        sendCalendarTimePicker($activePhoneNumberId, $fromPhone, $activeDay, "Oops! That slot was just booked. Please pick another time 👇");
+        sendCalendarTimePicker($activePhoneNumberId, $fromPhone, $activeDay, $rt['slot_taken'], $wfLang);
         echo json_encode(['status' => 'cal_slot_taken']);
         exit;
     }
@@ -528,7 +555,7 @@ if ($stepType === 'text') {
     $matchedOpt = findMatchedOption($options, $selectedId, $userText);
 
     if (!$matchedOpt) {
-        sendWorkflowStep($activePhoneNumberId, $fromPhone, $stepObj, $session, "Please choose one of the options below 👇");
+        sendWorkflowStep($activePhoneNumberId, $fromPhone, $stepObj, $session, $rt['reprompt_option'], $wfLang);
         echo json_encode(['status' => 'option_reprompt']);
         exit;
     }
@@ -547,8 +574,35 @@ if ($stepType === 'text') {
     $overrideNextId = trim((string)($matchedOpt['next_step'] ?? ''));
 }
 
-// Advance to next step
+// Advance to next step (including In-Chat Multi-Language Cross-Flow jump 'flow:<wfId>')
 $nextStepId = getNextWorkflowStepId($workflow, $curStepId, $overrideNextId);
+
+if (strpos($nextStepId, 'flow:') === 0) {
+    $targetWfId = trim(substr($nextStepId, 5));
+    $targetWf = findWorkflowById($workflows, $targetWfId);
+    if ($targetWf && !empty($targetWf['steps'][0])) {
+        $targetFirst = $targetWf['steps'][0];
+        $targetLang = $targetWf['language'] ?? 'en';
+        $session['workflow_id'] = $targetWf['id'];
+        $session['workflow_name'] = $targetWf['name'];
+        if (($targetFirst['type'] ?? '') === 'complete') {
+            $session['step'] = 'completed';
+            $session['lead_tag'] = 'completed';
+            $session['drip_stopped'] = true;
+            saveSession($sessionFile, $session);
+            sendCompletionStep($activePhoneNumberId, $fromPhone, $targetFirst, $session, $reaction, $savedValue);
+            syncToGoogleSheet($session, 'COMPLETED', "WhatsApp [{$targetWf['name']}]: Completed", $targetWf);
+        } else {
+            $session['step'] = $targetFirst['id'];
+            saveSession($sessionFile, $session);
+            sendWorkflowStep($activePhoneNumberId, $fromPhone, $targetFirst, $session, $reaction, $targetLang);
+            syncToGoogleSheet($session, 'FLOW_SWITCHED', "WhatsApp: Switched to [{$targetWf['name']}]", $targetWf);
+        }
+        echo json_encode(['status' => 'ok', 'workflow' => $targetWf['id'], 'step' => $session['step']]);
+        exit;
+    }
+    $nextStepId = 'completed';
+}
 
 if ($nextStepId === 'completed') {
     $session['step'] = 'completed';
@@ -582,7 +636,7 @@ if (!$nextStepObj || ($nextStepObj['type'] ?? '') === 'complete') {
 } else {
     $session['step'] = $nextStepId;
     saveSession($sessionFile, $session);
-    sendWorkflowStep($activePhoneNumberId, $fromPhone, $nextStepObj, $session, $reaction);
+    sendWorkflowStep($activePhoneNumberId, $fromPhone, $nextStepObj, $session, $reaction, $wfLang);
     syncToGoogleSheet(
         $session,
         'CHAT_STEP_' . strtoupper($curStepId),
@@ -655,7 +709,7 @@ function sendNumberedMenu($phoneNumberId, $to, $bodyText, $options, $isMulti = f
     return $res;
 }
 
-function sendWorkflowStep($phoneNumberId, $to, $stepObj, &$session, $reaction = '') {
+function sendWorkflowStep($phoneNumberId, $to, $stepObj, &$session, $reaction = '', $langCode = 'en') {
     $rawBody = renderTemplateText($stepObj['message'] ?? '', $session);
     $body = trim($reaction) !== '' ? (trim($reaction) . "\n\n" . $rawBody) : $rawBody;
     $type = $stepObj['type'] ?? 'text';
@@ -665,7 +719,7 @@ function sendWorkflowStep($phoneNumberId, $to, $stepObj, &$session, $reaction = 
         $days = fetchCalendarDays();
         $session['cal_days'] = $days;
         $session['cal_selected_date'] = '';
-        sendCalendarDatePicker($phoneNumberId, $to, $body, $days);
+        sendCalendarDatePicker($phoneNumberId, $to, $body, $days, $langCode);
         return;
     }
 
@@ -1218,27 +1272,30 @@ function fetchCalendarDays() {
     return $daysOut;
 }
 
-function sendCalendarDatePicker($phoneNumberId, $to, $bodyText, $days) {
+function sendCalendarDatePicker($phoneNumberId, $to, $bodyText, $days, $langCode = 'en') {
+    $rt = getBotRuntimeStrings($langCode);
     $rows = [];
     foreach (array_slice($days, 0, 10) as $idx => $day) {
         $count = count($day['slots'] ?? []);
         $rows[] = [
             'id' => 'calday_' . ($day['dateKey'] ?? $idx),
             'title' => safeSubStr($day['label'] ?? $day['displayDate'], 0, 24),
-            'description' => $count . ' slot' . ($count === 1 ? '' : 's') . ' available',
+            'description' => safeSubStr($count . ' ' . $rt['slots_avail_suffix'], 0, 72),
         ];
     }
     if (empty($rows)) {
-        sendWhatsAppText($phoneNumberId, $to, "All upcoming slots are currently full. Our team will message you shortly with fresh timings!");
+        sendWhatsAppText($phoneNumberId, $to, $rt['slots_full']);
         return;
     }
-    sendWhatsAppList($phoneNumberId, $to, $bodyText, 'Select Date', 'Available Dates', $rows);
+    sendWhatsAppList($phoneNumberId, $to, $bodyText, $rt['select_date_btn'], $rt['avail_dates_sec'], $rows);
 }
 
-function sendCalendarTimePicker($phoneNumberId, $to, $day, $prefixMsg = '') {
+function sendCalendarTimePicker($phoneNumberId, $to, $day, $prefixMsg = '', $langCode = 'en') {
+    $rt = getBotRuntimeStrings($langCode);
     $slots = $day['slots'] ?? [];
     $label = $day['displayDate'] ?? ($day['label'] ?? 'Selected Date');
-    $body = ($prefixMsg ? $prefixMsg . "\n\n" : '') . "📅 *{$label}*\nSelect your preferred *Time Slot* (IST) below:";
+    $headerText = strtr($rt['time_header'], ['{date}' => $label]);
+    $body = ($prefixMsg ? $prefixMsg . "\n\n" : '') . $headerText;
 
     if (count($slots) <= 9) {
         $rows = [];
@@ -1246,21 +1303,21 @@ function sendCalendarTimePicker($phoneNumberId, $to, $day, $prefixMsg = '') {
             $rows[] = [
                 'id' => 'calslot_' . ($sl['id'] ?? ''),
                 'title' => safeSubStr(($sl['label'] ?? '') . ' IST', 0, 24),
-                'description' => '30-min 1-on-1 Discovery Meet',
+                'description' => safeSubStr($rt['slot_desc'], 0, 72),
             ];
         }
         $rows[] = [
             'id' => 'cal_back_date',
-            'title' => '← Pick Another Date',
-            'description' => 'Go back to date list',
+            'title' => safeSubStr($rt['back_date_title'], 0, 24),
+            'description' => safeSubStr($rt['back_date_desc'], 0, 72),
         ];
-        sendWhatsAppList($phoneNumberId, $to, $body, 'Pick Time Slot', 'Open Timings', $rows);
+        sendWhatsAppList($phoneNumberId, $to, $body, $rt['pick_time_btn'], $rt['open_timings_sec'], $rows);
     } else {
         $opts = [];
         foreach ($slots as $sl) {
             $opts[] = ['id' => 'calslot_' . ($sl['id'] ?? ''), 'title' => ($sl['label'] ?? '') . ' IST'];
         }
-        $opts[] = ['id' => 'cal_back_date', 'title' => 'Pick Another Date'];
+        $opts[] = ['id' => 'cal_back_date', 'title' => $rt['back_date_title']];
         sendNumberedMenu($phoneNumberId, $to, $body, $opts, false);
     }
 }
