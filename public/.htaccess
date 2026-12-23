@@ -1,26 +1,39 @@
 <IfModule mod_rewrite.c>
   RewriteEngine On
 
-  # 1. Hide .php and .html extensions from browser address bar (GET requests only; never touch POST/API/Webhooks)
-  RewriteCond %{THE_REQUEST} \s/+(.+/)?wa-inbox\.php[\s?] [NC]
+  # 0. Permanently disable removed /pricing routes (even if an older file exists on server)
+  RewriteRule ^pricing(\.(html|php))?/?$ - [R=404,L]
+
+  # 1. Prevent stale browser cache on HTML entry points
+  <IfModule mod_headers.c>
+    <FilesMatch "\.(html)$">
+      Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+    </FilesMatch>
+  </IfModule>
+
+  # 2. Hide .php and .html extensions from browser address bar (GET requests only; never touch POST/API/Webhooks)
+  RewriteCond %{THE_REQUEST} \s/+(.+/)?(dashboard\.html|wa-inbox\.php)[\s?] [NC]
   RewriteCond %{REQUEST_METHOD} =GET
-  RewriteCond %{QUERY_STRING} !(^|&)(api|asset)= [NC]
+  RewriteCond %{QUERY_STRING} !(^|&)(api|asset|logout)= [NC]
   RewriteRule ^ /%1dashboard [R=302,L]
 
   RewriteCond %{THE_REQUEST} \s/+(.+/)?index\.html[\s?] [NC]
   RewriteCond %{REQUEST_METHOD} =GET
   RewriteRule ^ /%1 [R=302,L]
 
-  # 2. Clean extensionless SaaS routes
+  # 3. Clean extensionless SaaS routes (Frontend = pure .html, APIs = headless backend)
+  RewriteCond %{QUERY_STRING} (^|&)(api|asset|logout)= [NC]
   RewriteRule ^(dashboard|studio|inbox)/?$ wa-inbox.php [L,QSA]
+
+  RewriteRule ^(dashboard|studio|inbox)/?$ dashboard.html [L,QSA]
   RewriteRule ^webhook/?$ whatsapp-webhook.php [L,QSA]
   RewriteRule ^reminders/?$ wa-reminders.php [L,QSA]
 
-  # 3. Serve existing static assets & files directly
+  # 4. Serve existing static assets & files directly
   RewriteCond %{REQUEST_FILENAME} -f [OR]
   RewriteCond %{REQUEST_FILENAME} -d
   RewriteRule ^ - [L]
 
-  # 4. SPA fallback for Qualification Page
+  # 5. SPA fallback for Qualification Page
   RewriteRule ^ index.html [L]
 </IfModule>

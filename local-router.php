@@ -7,9 +7,18 @@ $uriPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $query = $_SERVER['QUERY_STRING'] ?? '';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $pubDir = __DIR__ . '/public';
+$trimmed = rtrim($uriPath, '/');
+
+// Hard-block removed pricing page routes
+if ($trimmed === '/pricing' || $uriPath === '/pricing.html' || $uriPath === '/pricing.php') {
+    http_response_code(404);
+    header('Content-Type: text/plain; charset=UTF-8');
+    echo 'Not Found';
+    exit;
+}
 
 if ($method === 'GET') {
-    if ($uriPath === '/wa-inbox.php' && !preg_match('/(^|&)(api|asset)=/i', $query)) {
+    if (($uriPath === '/wa-inbox.php' || $uriPath === '/dashboard.html') && !preg_match('/(^|&)(api|asset|logout)=/i', $query)) {
         header('Location: /dashboard' . ($query !== '' ? ('?' . $query) : ''), true, 302);
         exit;
     }
@@ -19,10 +28,15 @@ if ($method === 'GET') {
     }
 }
 
-$trimmed = rtrim($uriPath, '/');
 if (in_array($trimmed, ['/dashboard', '/studio', '/inbox'], true)) {
-    chdir($pubDir);
-    require $pubDir . '/wa-inbox.php';
+    if (preg_match('/(^|&)(api|asset|logout)=/i', $query)) {
+        chdir($pubDir);
+        require $pubDir . '/wa-inbox.php';
+        return true;
+    }
+    header('Content-Type: text/html; charset=UTF-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    readfile($pubDir . '/dashboard.html');
     return true;
 }
 if ($trimmed === '/webhook') {
@@ -43,6 +57,7 @@ if ($uriPath !== '/' && $candidate && strpos($candidate, realpath($pubDir)) === 
 
 if (is_file($pubDir . '/index.html')) {
     header('Content-Type: text/html; charset=UTF-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     readfile($pubDir . '/index.html');
     return true;
 }
