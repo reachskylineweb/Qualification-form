@@ -1353,9 +1353,6 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         </button>
       </div>
       <button type="submit">Sign In to Dashboard</button>
-      <div style="margin-top:14px;">
-        <a href="./pricing" style="font-size:12.5px;color:var(--primary);font-weight:600;text-decoration:none;">View SaaS Pricing &amp; Plans →</a>
-      </div>
     </form>
   </div>
   <script>
@@ -1439,13 +1436,6 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
             <span class="sb-hide">Admin Settings</span>
           </span>
         </button>
-
-        <a href="./pricing" target="_blank" class="sb-item" style="text-decoration:none;">
-          <span class="sb-item-left">
-            <span class="sb-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></span>
-            <span class="sb-hide">Pricing Page ↗</span>
-          </span>
-        </a>
       </nav>
 
       <div class="sb-footer">

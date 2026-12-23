@@ -13,10 +13,6 @@ if ($method === 'GET') {
         header('Location: /dashboard' . ($query !== '' ? ('?' . $query) : ''), true, 302);
         exit;
     }
-    if ($uriPath === '/pricing.html' || $uriPath === '/pricing.php') {
-        header('Location: /pricing' . ($query !== '' ? ('?' . $query) : ''), true, 302);
-        exit;
-    }
     if ($uriPath === '/index.html') {
         header('Location: /' . ($query !== '' ? ('?' . $query) : ''), true, 302);
         exit;
@@ -27,11 +23,6 @@ $trimmed = rtrim($uriPath, '/');
 if (in_array($trimmed, ['/dashboard', '/studio', '/inbox'], true)) {
     chdir($pubDir);
     require $pubDir . '/wa-inbox.php';
-    return true;
-}
-if ($trimmed === '/pricing') {
-    header('Content-Type: text/html; charset=UTF-8');
-    readfile($pubDir . '/pricing.html');
     return true;
 }
 if ($trimmed === '/webhook') {

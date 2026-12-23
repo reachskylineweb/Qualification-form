@@ -7,17 +7,12 @@
   RewriteCond %{QUERY_STRING} !(^|&)(api|asset)= [NC]
   RewriteRule ^ /%1dashboard [R=302,L]
 
-  RewriteCond %{THE_REQUEST} \s/+(.+/)?pricing\.(html|php)[\s?] [NC]
-  RewriteCond %{REQUEST_METHOD} =GET
-  RewriteRule ^ /%1pricing [R=302,L]
-
   RewriteCond %{THE_REQUEST} \s/+(.+/)?index\.html[\s?] [NC]
   RewriteCond %{REQUEST_METHOD} =GET
   RewriteRule ^ /%1 [R=302,L]
 
   # 2. Clean extensionless SaaS routes
   RewriteRule ^(dashboard|studio|inbox)/?$ wa-inbox.php [L,QSA]
-  RewriteRule ^pricing/?$ pricing.html [L,QSA]
   RewriteRule ^webhook/?$ whatsapp-webhook.php [L,QSA]
   RewriteRule ^reminders/?$ wa-reminders.php [L,QSA]
 
