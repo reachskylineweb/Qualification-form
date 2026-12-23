@@ -49,31 +49,50 @@ if (!function_exists('processDueAppointmentReminders')) {
     function processDueAppointmentReminders($options = []) {
         $dryRun = !empty($options['dry_run']);
         $forceBookingId = trim((string)($options['force_booking_id'] ?? ''));
+        $forceDripPhone = preg_replace('/\D/', '', (string)($options['force_drip_phone'] ?? ''));
         $source = trim((string)($options['source'] ?? 'cron')) ?: 'cron';
 
+        // Always evaluate ₹0 Free-Window Drop-Off Follow-Up Drip Queue alongside appointment reminders
+        $dripRes = ($forceBookingId !== '' && $forceDripPhone === '')
+            ? ['checked' => 0, 'sent' => 0, 'failed' => 0, 'cold_tagged' => 0, 'queue' => [], 'details' => []]
+            : processDueLeadFollowUps([
+                'dry_run' => $dryRun,
+                'force_drip_phone' => $forceDripPhone,
+                'source' => $source,
+            ]);
+
         $bookingsFile = SESSIONS_DIR . '/bookings.json';
-        if (!file_exists($bookingsFile)) {
-            $res = [
-                'ok' => true,
-                'checked' => 0,
-                'sent' => 0,
-                'failed' => 0,
-                'details' => [],
-                'queue' => [],
-                'cron_status' => getReminderCronStatus(),
-                'message' => 'No bookings yet',
-            ];
-            if (!$dryRun && $forceBookingId === '') {
-                saveReminderCronStatus([
-                    'last_run_at' => time(),
-                    'last_source' => $source,
-                    'checked' => 0,
-                    'sent' => 0,
-                    'failed' => 0,
-                ]);
-                $res['cron_status'] = getReminderCronStatus();
+        if (!file_exists($bookingsFile) || ($forceDripPhone !== '' && $forceBookingId === '')) {
+            $existingBookings = [];
+            if (file_exists($bookingsFile)) {
+                $dec = json_decode(@file_get_contents($bookingsFile), true);
+                if (is_array($dec)) $existingBookings = $dec;
             }
-            return $res;
+            if (empty($existingBookings)) {
+                if (!$dryRun && $forceBookingId === '' && $forceDripPhone === '') {
+                    saveReminderCronStatus([
+                        'last_run_at' => time(),
+                        'last_source' => $source,
+                        'checked' => 0,
+                        'sent' => 0,
+                        'failed' => 0,
+                        'drip_checked' => $dripRes['checked'],
+                        'drip_sent' => $dripRes['sent'],
+                    ]);
+                }
+                return [
+                    'ok' => true,
+                    'checked' => 0,
+                    'sent' => $dripRes['sent'],
+                    'failed' => $dripRes['failed'],
+                    'details' => $dripRes['details'],
+                    'queue' => [],
+                    'drip' => $dripRes,
+                    'drip_queue' => $dripRes['queue'],
+                    'cron_status' => getReminderCronStatus(),
+                    'message' => 'No bookings yet',
+                ];
+            }
         }
 
         $bookings = json_decode(@file_get_contents($bookingsFile), true);
@@ -81,10 +100,12 @@ if (!function_exists('processDueAppointmentReminders')) {
             return [
                 'ok' => true,
                 'checked' => 0,
-                'sent' => 0,
-                'failed' => 0,
-                'details' => [],
+                'sent' => $dripRes['sent'],
+                'failed' => $dripRes['failed'],
+                'details' => $dripRes['details'],
                 'queue' => [],
+                'drip' => $dripRes,
+                'drip_queue' => $dripRes['queue'],
                 'cron_status' => getReminderCronStatus(),
             ];
         }
@@ -200,8 +221,16 @@ if (!function_exists('processDueAppointmentReminders')) {
                 }
             }
 
+            if ($isForced || ($forceDripPhone === '')) {
+                // normal booking reminder evaluation continues
+            } else {
+                // When only force_drip_phone was clicked, run bookings in dry-run view so queue still renders cleanly
+                $dryRunBookingItem = true;
+            }
+            $effectiveDryRunBooking = $dryRun || !empty($dryRunBookingItem);
+
             // Due now (or manually forced)
-            if ($dryRun) {
+            if ($effectiveDryRunBooking) {
                 $qItem['status'] = !empty($b['last_error']) ? 'failed' : 'due_now';
                 $qItem['reason'] = !empty($b['last_error'])
                     ? ('Last send failed: ' . $b['last_error'])
@@ -314,13 +343,15 @@ if (!function_exists('processDueAppointmentReminders')) {
             @file_put_contents($bookingsFile, json_encode(array_values($bookings), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
         }
 
-        if (!$dryRun && $forceBookingId === '') {
+        if (!$dryRun && $forceBookingId === '' && $forceDripPhone === '') {
             saveReminderCronStatus([
                 'last_run_at' => $now,
                 'last_source' => $source,
                 'checked' => count($bookings),
                 'sent' => $sentCount,
                 'failed' => $failedCount,
+                'drip_checked' => $dripRes['checked'],
+                'drip_sent' => $dripRes['sent'],
             ]);
         }
 
@@ -330,11 +361,287 @@ if (!function_exists('processDueAppointmentReminders')) {
         return [
             'ok' => true,
             'checked' => count($bookings),
-            'sent' => $sentCount,
-            'failed' => $failedCount,
-            'details' => $details,
+            'sent' => $sentCount + $dripRes['sent'],
+            'booking_sent' => $sentCount,
+            'drip_sent' => $dripRes['sent'],
+            'failed' => $failedCount + $dripRes['failed'],
+            'details' => array_merge($details, $dripRes['details']),
             'queue' => $queueReversed,
+            'drip' => $dripRes,
+            'drip_queue' => $dripRes['queue'],
             'cron_status' => getReminderCronStatus(),
+        ];
+    }
+}
+
+if (!function_exists('renderDripMessageText')) {
+    function renderDripMessageText($template, $session) {
+        $brand = getBrandSettings();
+        $fullName = trim((string)($session['profile']['name'] ?? 'there')) ?: 'there';
+        $firstName = explode(' ', $fullName)[0] ?: 'there';
+        $rawIndustry = trim((string)($session['profile']['businessType'] ?? ''));
+        if ($rawIndustry === 'WhatsApp Funnel Lead') $rawIndustry = '';
+        $company = trim((string)($session['profile']['businessName'] ?? '')) ?: 'your business';
+
+        return strtr((string)$template, [
+            '{first_name}' => $firstName,
+            '{name}'       => $fullName,
+            '{brand}'      => $brand['business_name'] ?: $brand['app_name'],
+            '{industry}'   => $rawIndustry ?: 'your industry',
+            '{company}'    => $company,
+        ]);
+    }
+}
+
+if (!function_exists('processDueLeadFollowUps')) {
+    function processDueLeadFollowUps($options = []) {
+        $dryRun = !empty($options['dry_run']);
+        $forcePhone = preg_replace('/\D/', '', (string)($options['force_drip_phone'] ?? ''));
+        $now = time();
+        $tzIst = new DateTimeZone('Asia/Kolkata');
+        $istHour = (int)(new DateTime('@' . $now))->setTimezone($tzIst)->format('G');
+
+        $workflows = loadWorkflows();
+        $files = glob(SESSIONS_DIR . '/*.json') ?: [];
+
+        $checked = 0;
+        $sent = 0;
+        $failed = 0;
+        $coldTagged = 0;
+        $queue = [];
+        $details = [];
+
+        foreach ($files as $sf) {
+            $base = basename($sf);
+            if (!preg_match('/^\d{7,18}\.json$/', $base)) {
+                continue;
+            }
+            $s = json_decode(@file_get_contents($sf), true);
+            if (!is_array($s) || empty($s['step']) || $s['step'] === 'start') {
+                continue;
+            }
+
+            $phone = preg_replace('/\D/', '', (string)($s['profile']['phone'] ?? pathinfo($base, PATHINFO_FILENAME)));
+            if ($phone === '') continue;
+
+            $isForced = ($forcePhone !== '' && $phone === $forcePhone);
+            $step = (string)$s['step'];
+            $rawTag = strtolower(trim((string)($s['lead_tag'] ?? '')));
+
+            // Never follow up on booked, completed, opted-out, or human-handover leads
+            if (
+                !empty($s['qualification']['appointment_slot']) ||
+                in_array($step, ['completed', 'closed_optout'], true) ||
+                in_array($rawTag, ['booked', 'completed', 'not_interested', 'call_requested'], true)
+            ) {
+                continue;
+            }
+
+            if ((!empty($s['bot_paused']) || !empty($s['drip_stopped']) || $rawTag === 'cold') && !$isForced) {
+                continue;
+            }
+
+            $checked++;
+            $wf = findWorkflowById($workflows, $s['workflow_id'] ?? '') ?: ($workflows[0] ?? getDefaultQualificationWorkflow());
+            $wf = normalizeWorkflowDripConfig($wf);
+
+            $lastUserAt = (int)($s['last_user_msg_at'] ?? ($s['updated_at'] ?? 0));
+            $adRefAt = (int)($s['ad_referral_at'] ?? $lastUserAt);
+            $isAdLead = !empty($s['ad_source_id']);
+
+            // Strict ₹0 Free-Window checks (23.5h buffer for 24h CSW, 71h buffer for 72h CTWA Ad window)
+            $withinAd72h = ($isAdLead && $adRefAt > 0 && (($now - $adRefAt) < 255600));
+            $within24h = ($lastUserAt > 0 && (($now - $lastUserAt) < 84600));
+            $withinFreeWindow = ($withinAd72h || $within24h);
+
+            $dripSteps = $wf['drip_steps'] ?? getDefaultDripSteps();
+            $maxTouches = $withinAd72h ? count($dripSteps) : min(2, count($dripSteps));
+            $dripStage = max(0, (int)($s['drip_stage'] ?? 0));
+            $phoneNumberId = !empty($s['phone_number_id']) ? $s['phone_number_id'] : WA_PHONE_NUMBER_ID;
+            $windowLabel = $withinAd72h ? '72h Ad Free Window (₹0)' : ($within24h ? '24h Free Chat Window (₹0)' : 'Window Closed');
+
+            $qItem = [
+                'phone' => $phone,
+                'name' => trim((string)($s['profile']['name'] ?? 'WhatsApp Lead')) ?: 'WhatsApp Lead',
+                'workflow_name' => (string)($s['workflow_name'] ?: ($wf['name'] ?? '')),
+                'current_step' => $step,
+                'drip_stage' => $dripStage,
+                'max_touches' => $maxTouches,
+                'is_ad_lead' => $isAdLead,
+                'window_mode' => $windowLabel,
+                'last_user_msg_at' => $lastUserAt,
+                'trigger_at' => '',
+                'status' => 'scheduled',
+                'reason' => '',
+            ];
+
+            // Free window expired -> Auto-tag Cold and NEVER send a paid template message
+            if (!$withinFreeWindow) {
+                if (!$dryRun && $rawTag !== 'cold') {
+                    $s['lead_tag'] = 'cold';
+                    $s['drip_stopped'] = true;
+                    $s['updated_at'] = $now;
+                    @file_put_contents($sf, json_encode($s, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+                    syncSessionLeadStageToSheet($s, 'COLD_NO_REPLY', "WhatsApp [{$wf['name']}]: Free window closed without reply (Auto-tagged Cold)", $wf);
+                    $coldTagged++;
+                }
+                $qItem['status'] = 'cold_expired';
+                $qItem['reason'] = 'Free window closed — auto-tagged Cold (₹0 spent)';
+                $queue[] = $qItem;
+                continue;
+            }
+
+            if (empty($wf['drip_enabled']) && !$isForced) {
+                $qItem['status'] = 'skipped_off';
+                $qItem['reason'] = 'Auto Follow-Up Drip is OFF in Flow Builder';
+                $queue[] = $qItem;
+                continue;
+            }
+
+            $nextTouch = $dripSteps[$dripStage] ?? null;
+            if (!$nextTouch || $dripStage >= $maxTouches || (!empty($nextTouch['ad_72h_only']) && !$withinAd72h)) {
+                $qItem['status'] = 'completed_touches';
+                $qItem['reason'] = "All {$dripStage}/{$maxTouches} free-window follow-ups sent";
+                $queue[] = $qItem;
+                continue;
+            }
+
+            if (!$withinAd72h && isServiceBotBlockedByLimit($s)) {
+                $qItem['status'] = 'limit_paused';
+                $qItem['reason'] = 'Paused by 1,000 monthly free service limit guard';
+                $queue[] = $qItem;
+                continue;
+            }
+
+            $delaySecs = (int)round(((float)($nextTouch['delay_hours'] ?? 4)) * 3600);
+            $lastDripAt = (int)($s['last_drip_sent_at'] ?? 0);
+            $effectiveDueTs = max($lastUserAt + $delaySecs, $lastDripAt > 0 ? ($lastDripAt + 7200) : 0);
+            $qItem['trigger_at'] = (new DateTime('@' . $effectiveDueTs))->setTimezone($tzIst)->format('D, d M • h:i A') . ' IST';
+
+            $qStart = (int)($wf['drip_quiet_start'] ?? 9);
+            $qEnd = (int)($wf['drip_quiet_end'] ?? 20);
+            $inDaytime = ($istHour >= $qStart && $istHour < $qEnd);
+
+            if (!$isForced) {
+                if ($now < $effectiveDueTs) {
+                    $qItem['status'] = 'scheduled';
+                    $qItem['reason'] = 'Touch #' . ($dripStage + 1) . ' scheduled for ' . $qItem['trigger_at'];
+                    $queue[] = $qItem;
+                    continue;
+                }
+                if (!$inDaytime) {
+                    $qItem['status'] = 'quiet_hours';
+                    $qItem['reason'] = "Paused during quiet hours (sends {$qStart}:00–{$qEnd}:00 IST)";
+                    $queue[] = $qItem;
+                    continue;
+                }
+            }
+
+            if ($dryRun || ($forcePhone !== '' && !$isForced)) {
+                $qItem['status'] = 'due_now';
+                $qItem['reason'] = 'Ready to send Touch #' . ($dripStage + 1) . ' now (₹0 Free Window)';
+                $queue[] = $qItem;
+                continue;
+            }
+
+            // Build & send interactive Quick Reply Buttons follow-up
+            $bodyText = renderDripMessageText($nextTouch['message'] ?? '', $s);
+            $rawBtns = array_slice($nextTouch['buttons'] ?? [], 0, 3);
+            $metaBtns = [];
+            $btnLabels = [];
+            foreach ($rawBtns as $bIdx => $btn) {
+                $bTitle = trim((string)($btn['title'] ?? 'Select'));
+                $bTitle = function_exists('mb_substr') ? mb_substr($bTitle, 0, 20, 'UTF-8') : substr($bTitle, 0, 20);
+                $metaBtns[] = [
+                    'type' => 'reply',
+                    'reply' => [
+                        'id' => trim((string)($btn['id'] ?? ('drip_btn_' . $bIdx))) ?: ('drip_btn_' . $bIdx),
+                        'title' => $bTitle ?: 'Select',
+                    ],
+                ];
+                $btnLabels[] = $bTitle ?: 'Select';
+            }
+
+            $payload = !empty($metaBtns)
+                ? [
+                    'messaging_product' => 'whatsapp',
+                    'recipient_type' => 'individual',
+                    'to' => $phone,
+                    'type' => 'interactive',
+                    'interactive' => [
+                        'type' => 'button',
+                        'body' => ['text' => $bodyText],
+                        'action' => ['buttons' => $metaBtns],
+                    ],
+                ]
+                : [
+                    'messaging_product' => 'whatsapp',
+                    'recipient_type' => 'individual',
+                    'to' => $phone,
+                    'type' => 'text',
+                    'text' => ['preview_url' => false, 'body' => $bodyText],
+                ];
+
+            $apiRes = sendReminderMetaApi($phoneNumberId, $payload);
+            $ok = ($apiRes['code'] >= 200 && $apiRes['code'] < 300);
+
+            if ($ok) {
+                recordOutgoingUsage($withinAd72h ? 'ad_free' : 'service', $phoneNumberId);
+                $s['drip_stage'] = $dripStage + 1;
+                $s['last_drip_sent_at'] = $now;
+                $s['lead_tag'] = 'open';
+                $s['drip_stopped'] = false;
+                $s['messages'][] = [
+                    'dir' => 'out',
+                    'sender' => 'bot',
+                    'text' => $bodyText,
+                    'options' => $btnLabels,
+                    'ts' => $now,
+                ];
+                if (count($s['messages']) > 250) {
+                    $s['messages'] = array_slice($s['messages'], -250);
+                }
+                $s['updated_at'] = $now;
+                @file_put_contents($sf, json_encode($s, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+
+                $touchNum = $dripStage + 1;
+                syncSessionLeadStageToSheet($s, 'FOLLOWUP_' . $touchNum . '_SENT', "WhatsApp [{$wf['name']}]: Sent Follow-Up #{$touchNum}", $wf);
+
+                $sent++;
+                $qItem['drip_stage'] = $touchNum;
+                $qItem['status'] = 'sent';
+                $qItem['reason'] = "Sent Follow-Up #{$touchNum} via {$windowLabel}";
+            } else {
+                $parsedErr = json_decode((string)$apiRes['body'], true);
+                $errText = $parsedErr['error']['message'] ?? trim((string)$apiRes['body']) ?: ('HTTP ' . $apiRes['code']);
+                $failed++;
+                $qItem['status'] = 'failed';
+                $qItem['reason'] = $errText;
+            }
+
+            $queue[] = $qItem;
+            $details[] = [
+                'type' => 'drip_followup',
+                'phone' => $phone,
+                'touch' => $dripStage + 1,
+                'window' => $windowLabel,
+                'ok' => $ok,
+                'http_code' => $apiRes['code'],
+                'error' => $ok ? '' : ($qItem['reason'] ?? ''),
+            ];
+        }
+
+        usort($queue, function ($a, $b) {
+            return ((int)($b['last_user_msg_at'] ?? 0)) <=> ((int)($a['last_user_msg_at'] ?? 0));
+        });
+
+        return [
+            'checked' => $checked,
+            'sent' => $sent,
+            'failed' => $failed,
+            'cold_tagged' => $coldTagged,
+            'queue' => $queue,
+            'details' => $details,
         ];
     }
 }
@@ -344,10 +651,6 @@ if (!function_exists('triggerRemindersThrottled')) {
         $status = getReminderCronStatus();
         $lastRun = (int)($status['last_run_at'] ?? 0);
         if ((time() - $lastRun) < $minIntervalSecs) {
-            return null;
-        }
-        $bookingsFile = SESSIONS_DIR . '/bookings.json';
-        if (!file_exists($bookingsFile)) {
             return null;
         }
         return processDueAppointmentReminders(['dry_run' => false, 'source' => $source]);
@@ -381,8 +684,8 @@ if (!function_exists('sendReminderMetaApi')) {
     }
 }
 
-// Standalone HTTP or CLI execution (Cron Job entry point)
-if (!defined('WA_REMINDERS_LIB_ONLY') && (php_sapi_name() === 'cli' || realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === realpath(__FILE__))) {
+// Standalone HTTP or CLI execution (Cron Job entry point, including /reminders clean URL)
+if (!defined('WA_REMINDERS_LIB_ONLY')) {
     $isCli = (php_sapi_name() === 'cli');
     if (!$isCli) {
         $providedKey = $_GET['key'] ?? '';
@@ -404,9 +707,13 @@ if (!defined('WA_REMINDERS_LIB_ONLY') && (php_sapi_name() === 'cli' || realpath(
         'ok' => $result['ok'],
         'checked' => $result['checked'],
         'sent' => $result['sent'],
+        'drip_checked' => $result['drip']['checked'] ?? 0,
+        'drip_sent' => $result['drip']['sent'] ?? 0,
+        'cold_tagged' => $result['drip']['cold_tagged'] ?? 0,
         'failed' => $result['failed'],
         'details' => $result['details'],
         'queue' => $dryRun ? $result['queue'] : [],
+        'drip_queue' => $dryRun ? ($result['drip_queue'] ?? []) : [],
     ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
 }
 ?>

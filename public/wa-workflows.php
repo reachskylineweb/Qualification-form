@@ -9,6 +9,134 @@ require_once __DIR__ . '/wa-config.php';
 
 define('WORKFLOWS_FILE', SESSIONS_DIR . '/workflows.json');
 
+function getDefaultDripSteps() {
+    return [
+        [
+            'id' => 'drip_1',
+            'title' => 'Follow-Up 1 — Quick Intro & Call Agenda (4h)',
+            'delay_hours' => 4,
+            'ad_72h_only' => false,
+            'message' => "Hi {first_name}! 👋 Quick intro from *{brand}*.\n\nWe help businesses build predictable qualified leads & conversions without wasting ad spend.\n\nOn a short *15–20 min 1-on-1 call* we cover:\n• Your current growth bottleneck\n• What's working vs. leaking\n• A clear next step (no hard sell)\n\nWould you like to pick a time slot right here in chat?",
+            'buttons' => [
+                ['id' => 'drip_book',     'title' => 'Book 1-on-1 Slot'],
+                ['id' => 'drip_question', 'title' => 'Have a Question'],
+                ['id' => 'drip_optout',   'title' => 'Not Interested'],
+            ],
+        ],
+        [
+            'id' => 'drip_2',
+            'title' => 'Follow-Up 2 — Direct 10-Sec Calendar Nudge (20h)',
+            'delay_hours' => 20,
+            'ad_72h_only' => false,
+            'message' => "Hi {first_name}, just checking in before our 24h chat window closes! 🙂\n\nYou can pick a convenient *1-on-1 Google Meet slot* right inside this WhatsApp chat in 10 seconds.\n\nIf the timing isn't right, tap *Not Interested* and we'll close your enquiry cleanly so no one disturbs you.",
+            'buttons' => [
+                ['id' => 'drip_book',   'title' => 'Pick Call Slot'],
+                ['id' => 'drip_callme', 'title' => 'Call Me Instead'],
+                ['id' => 'drip_optout', 'title' => 'Not Interested'],
+            ],
+        ],
+        [
+            'id' => 'drip_3',
+            'title' => 'Follow-Up 3 — Social Proof & Roadmap (48h • 72h Ad Window)',
+            'delay_hours' => 48,
+            'ad_72h_only' => true,
+            'message' => "Hi {first_name}, many business owners in *{industry}* reached out at a similar stage before streamlining their lead pipeline with *{brand}*.\n\nHappy to share a quick roadmap tailored to your business on a short 1-on-1 call — or tap *Close Enquiry* if this isn't a priority right now.",
+            'buttons' => [
+                ['id' => 'drip_book',     'title' => 'Book Slot Now'],
+                ['id' => 'drip_question', 'title' => 'Ask a Question'],
+                ['id' => 'drip_optout',   'title' => 'Close Enquiry'],
+            ],
+        ],
+        [
+            'id' => 'drip_4',
+            'title' => 'Follow-Up 4 — Polite Final Close (68h • 72h Ad Window)',
+            'delay_hours' => 68,
+            'ad_72h_only' => true,
+            'message' => "Hi {first_name}, this will be our last automatic message here so we don't crowd your WhatsApp. 🙏\n\nIf you'd still like to explore how *{brand}* can help, tap *Book Call* below before this window closes — otherwise we'll close your file cleanly.\n\nWishing you great growth ahead!",
+            'buttons' => [
+                ['id' => 'drip_book',   'title' => 'Book Call'],
+                ['id' => 'drip_optout', 'title' => 'Not Interested'],
+            ],
+        ],
+    ];
+}
+
+function normalizeWorkflowDripConfig($wf) {
+    if (!is_array($wf)) return $wf;
+    if (!array_key_exists('drip_enabled', $wf)) {
+        $wf['drip_enabled'] = true;
+    } else {
+        $wf['drip_enabled'] = !empty($wf['drip_enabled']);
+    }
+    $qs = isset($wf['drip_quiet_start']) ? (int)$wf['drip_quiet_start'] : 9;
+    $qe = isset($wf['drip_quiet_end']) ? (int)$wf['drip_quiet_end'] : 20;
+    $wf['drip_quiet_start'] = ($qs >= 0 && $qs <= 23) ? $qs : 9;
+    $wf['drip_quiet_end'] = ($qe >= 1 && $qe <= 24) ? $qe : 20;
+
+    $defaults = getDefaultDripSteps();
+    if (empty($wf['drip_steps']) || !is_array($wf['drip_steps'])) {
+        $wf['drip_steps'] = $defaults;
+    } else {
+        $normSteps = [];
+        foreach ($defaults as $idx => $defStep) {
+            $raw = $wf['drip_steps'][$idx] ?? $defStep;
+            $delay = isset($raw['delay_hours']) ? max(1, min(70, (float)$raw['delay_hours'])) : $defStep['delay_hours'];
+            $adOnly = ($delay > 23.0) ? true : !empty($raw['ad_72h_only']);
+            $btns = (!empty($raw['buttons']) && is_array($raw['buttons'])) ? array_slice($raw['buttons'], 0, 3) : $defStep['buttons'];
+            $cleanBtns = [];
+            foreach ($btns as $bIdx => $b) {
+                $bTitle = trim((string)($b['title'] ?? 'Option'));
+                if (function_exists('mb_substr')) {
+                    $bTitle = mb_substr($bTitle, 0, 20, 'UTF-8');
+                } else {
+                    $bTitle = substr($bTitle, 0, 20);
+                }
+                $cleanBtns[] = [
+                    'id' => trim((string)($b['id'] ?? ('drip_btn_' . $bIdx))) ?: ('drip_btn_' . $bIdx),
+                    'title' => $bTitle ?: 'Select',
+                ];
+            }
+            $normSteps[] = [
+                'id' => trim((string)($raw['id'] ?? $defStep['id'])) ?: $defStep['id'],
+                'title' => trim((string)($raw['title'] ?? $defStep['title'])) ?: $defStep['title'],
+                'delay_hours' => $delay,
+                'ad_72h_only' => $adOnly,
+                'message' => trim((string)($raw['message'] ?? '')) !== '' ? (string)$raw['message'] : $defStep['message'],
+                'buttons' => !empty($cleanBtns) ? $cleanBtns : $defStep['buttons'],
+            ];
+        }
+        $wf['drip_steps'] = $normSteps;
+    }
+    return $wf;
+}
+
+function deriveSessionLeadTag($s) {
+    if (!is_array($s)) return 'open';
+    $explicit = strtolower(trim((string)($s['lead_tag'] ?? '')));
+    if (!empty($s['qualification']['appointment_slot'])) {
+        return 'booked';
+    }
+    if (in_array($explicit, ['booked', 'call_requested', 'not_interested', 'cold', 'completed'], true)) {
+        return $explicit;
+    }
+    $step = (string)($s['step'] ?? 'start');
+    if ($step === 'closed_optout') {
+        return 'not_interested';
+    }
+    if ($step === 'completed') {
+        return 'completed';
+    }
+    $lastUserAt = (int)($s['last_user_msg_at'] ?? ($s['updated_at'] ?? 0));
+    if ($lastUserAt > 0 && $step !== 'start') {
+        $isAd = !empty($s['ad_source_id']);
+        $limit = $isAd ? 255600 : 84600;
+        if ((time() - $lastUserAt) >= $limit) {
+            return 'cold';
+        }
+    }
+    return 'open';
+}
+
 function getDefaultQualificationWorkflow() {
     return [
         'id' => 'wf_qualification',
@@ -18,6 +146,10 @@ function getDefaultQualificationWorkflow() {
         'is_default' => true,
         'reminder_enabled' => true,
         'reminder_minutes' => 60,
+        'drip_enabled' => true,
+        'drip_quiet_start' => 9,
+        'drip_quiet_end' => 20,
+        'drip_steps' => getDefaultDripSteps(),
         'keywords' => ['hi', 'hello', 'hey', 'start', '1-on-1', 'discovery', 'session', 'connect'],
         'ad_ids' => [],
         'created_at' => time(),
@@ -89,7 +221,7 @@ function loadWorkflows() {
         saveWorkflows($seed);
         return $seed;
     }
-    return $data;
+    return array_values(array_map('normalizeWorkflowDripConfig', $data));
 }
 
 function saveWorkflows($workflows) {
@@ -222,5 +354,93 @@ function getNextWorkflowStepId($workflow, $currentStepId, $overrideNextId = '') 
         return $steps[$nextIdx]['id'];
     }
     return 'completed';
+}
+
+function findFirstCalendarStepInWorkflow($workflow) {
+    foreach (($workflow['steps'] ?? []) as $st) {
+        if (($st['type'] ?? '') === 'calendar_slot') {
+            return $st;
+        }
+    }
+    return null;
+}
+
+function buildWorkflowSheetTabName($workflowName) {
+    $clean = preg_replace('/[:\\\\\\/\\?\\*\\[\\]]+/', ' ', trim((string)$workflowName));
+    $clean = preg_replace('/\s+/', ' ', $clean);
+    if ($clean === '') {
+        $clean = 'Qualification Funnel';
+    }
+    $tab = 'WA - ' . $clean;
+    return function_exists('mb_substr') ? mb_substr($tab, 0, 90, 'UTF-8') : substr($tab, 0, 90);
+}
+
+function syncSessionLeadStageToSheet($session, $stage, $lastStep, $workflow = null) {
+    if (!is_array($session) || empty($session['session_id'])) return;
+    $wfName = !empty($session['workflow_name'])
+        ? $session['workflow_name']
+        : ($workflow['name'] ?? 'Reach Skyline Qualification Funnel');
+
+    $answersMap = [];
+    $wfHeaders = ['Lead Status'];
+    $leadTagUpper = strtoupper(deriveSessionLeadTag($session));
+    $answersMap['Lead Status'] = $leadTagUpper;
+
+    if (is_array($workflow) && !empty($workflow['steps'])) {
+        foreach ($workflow['steps'] as $idx => $st) {
+            if (($st['type'] ?? '') === 'complete') continue;
+            $t = trim((string)($st['title'] ?? '')) ?: ('Question ' . ($idx + 1));
+            if (!in_array($t, $wfHeaders, true)) {
+                $wfHeaders[] = $t;
+            }
+            $saveTo = trim((string)($st['save_to'] ?? ('qualification.' . ($st['id'] ?? ('step_' . ($idx + 1))))));
+            if (strpos($saveTo, 'profile.') === 0) {
+                $k = substr($saveTo, 8);
+                $val = $session['profile'][$k] ?? '';
+                if ($k === 'businessType' && $val === 'WhatsApp Funnel Lead') {
+                    $val = '';
+                }
+            } else {
+                $k = strpos($saveTo, 'qualification.') === 0 ? substr($saveTo, 14) : $saveTo;
+                $val = $session['qualification'][$k] ?? '';
+            }
+            if (is_array($val)) {
+                $val = implode(', ', $val);
+            }
+            $valStr = trim((string)$val);
+            if ($valStr !== '') {
+                $answersMap[$t] = $valStr;
+            }
+        }
+    }
+
+    $record = [
+        'action' => 'UPSERT_LEAD',
+        'source' => !empty($session['ad_source_id']) ? ('WhatsApp Ad (' . $session['ad_source_id'] . ')') : 'WhatsApp',
+        'workflowId' => !empty($session['workflow_id']) ? $session['workflow_id'] : ($workflow['id'] ?? 'wf_qualification'),
+        'workflowName' => $wfName,
+        'sheetTab' => buildWorkflowSheetTabName($wfName),
+        'workflowHeaders' => $wfHeaders,
+        'sessionId' => $session['session_id'],
+        'stage' => $stage,
+        'lastStep' => $lastStep,
+        'timestamp' => gmdate('c'),
+        'profile' => $session['profile'] ?? [],
+        'qualification' => $session['qualification'] ?? [],
+        'answersMap' => (object)$answersMap,
+    ];
+
+    $ch = curl_init(getActiveGoogleScriptUrl());
+    applyCurlSslCompat($ch);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_POST, true);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($record));
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+    curl_setopt($ch, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 4);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 8);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: text/plain;charset=utf-8']);
+    curl_exec($ch);
+    curl_close($ch);
 }
 ?>

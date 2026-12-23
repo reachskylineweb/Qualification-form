@@ -137,9 +137,11 @@ appendChatHistory($session, 'in', 'customer', $incomingDisplay);
 markMessageAsRead($activePhoneNumberId, $msgId);
 
 $lowerText = strtolower(trim($userText));
+$cleanLowerText = trim(preg_replace('/\s+/', ' ', preg_replace('/[!.,?]+/', '', $lowerText)));
 
 // If team manually paused the bot for this customer in wa-inbox.php, log & do not auto-reply
-if (!empty($session['bot_paused']) && !in_array($lowerText, ['restart', 'reset'], true)) {
+// (Unless customer explicitly restarts or taps a 1-tap "Book Slot" drip button)
+if (!empty($session['bot_paused']) && !in_array($cleanLowerText, ['restart', 'reset', 'start over'], true) && $selectedId !== 'drip_book') {
     saveSession($sessionFile, $session);
     echo json_encode(['status' => 'bot_paused_logged']);
     exit;
@@ -151,9 +153,10 @@ $workflows = loadWorkflows();
 // Determine if this starts/restarts a workflow
 // IMPORTANT: Do NOT wipe a completed lead when the customer simply replies "Thank you!" or asks a follow-up question.
 // Only start a fresh session on explicit restart, new Meta Ad click, welcome event, or an enabled workflow's Start Word.
-$isExplicitRestart = in_array($lowerText, ['restart', 'reset', 'start over'], true);
-$isNewAdClick = ($adSourceId !== '' && $session['step'] === 'completed');
-$isCompletedReentry = ($session['step'] === 'completed' && ($msgType === 'request_welcome' || matchesWorkflowTriggerKeyword($workflows, $userText)));
+$isExplicitRestart = in_array($cleanLowerText, ['restart', 'reset', 'start over'], true);
+$isTerminalStep = in_array(($session['step'] ?? ''), ['completed', 'closed_optout'], true);
+$isNewAdClick = ($adSourceId !== '' && $isTerminalStep);
+$isCompletedReentry = ($isTerminalStep && $selectedId === '' && ($msgType === 'request_welcome' || matchesWorkflowTriggerKeyword($workflows, $userText)));
 
 if ($isExplicitRestart || $isNewAdClick || $isCompletedReentry) {
     $prevMessages = $session['messages'] ?? [];
@@ -180,6 +183,112 @@ if (isServiceBotBlockedByLimit($session)) {
     exit;
 }
 
+// ==================== 3B. DRIP QUICK-ACTIONS, OPT-OUT & HUMAN HANDOVER ====================
+$optOutPhrases = [
+    'not interested', 'not right now', 'not now', 'close lead', 'close enquiry',
+    'close file', 'stop', 'unsubscribe', 'no thanks', 'no thank you',
+    'do not call', 'dont call', "don't call", 'dont disturb', "don't disturb",
+];
+$isOptOutAction = ($selectedId === 'drip_optout') || (
+    $selectedId === ''
+    && ($session['step'] ?? '') !== 'completed'
+    && empty($session['qualification']['appointment_slot'])
+    && in_array($cleanLowerText, $optOutPhrases, true)
+);
+
+if ($isOptOutAction) {
+    $brand = getBrandSettings();
+    $teamName = trim((string)($brand['business_name'] ?? $brand['app_name'] ?? 'our')) ?: 'our';
+    $firstName = explode(' ', trim($session['profile']['name'] ?: 'there'))[0] ?: 'there';
+    $wfForSync = findWorkflowById($workflows, $session['workflow_id'] ?? '') ?: pickWorkflowForIncoming($workflows, '', $adSourceId);
+
+    $session['lead_tag'] = 'not_interested';
+    $session['step'] = 'closed_optout';
+    $session['drip_stopped'] = true;
+    unset($session['cal_selected_date'], $session['cal_days']);
+    saveSession($sessionFile, $session);
+
+    $closeMsg = "Understood, {$firstName}! 🙏 We've closed your enquiry cleanly so our *{$teamName}* team won't follow up or disturb you.\n\nWhenever you'd like to connect in the future, just send *Hi* here anytime. Wishing you all the best!";
+    sendWhatsAppText($activePhoneNumberId, $fromPhone, $closeMsg);
+    syncToGoogleSheet($session, 'CLOSED_NOT_INTERESTED', "WhatsApp: Lead opted out ({$userText})", $wfForSync);
+
+    echo json_encode(['status' => 'ok', 'step' => 'closed_optout', 'lead_tag' => 'not_interested']);
+    exit;
+}
+
+$isCallMeAction = ($selectedId === 'drip_callme') || (
+    $selectedId === ''
+    && in_array($cleanLowerText, ['call me', 'call me instead', 'please call me'], true)
+);
+$isQuestionAction = ($selectedId === 'drip_question');
+
+if ($isCallMeAction || $isQuestionAction) {
+    $brand = getBrandSettings();
+    $teamName = trim((string)($brand['business_name'] ?? $brand['app_name'] ?? 'our')) ?: 'our';
+    $firstName = explode(' ', trim($session['profile']['name'] ?: 'there'))[0] ?: 'there';
+    $wfForSync = findWorkflowById($workflows, $session['workflow_id'] ?? '') ?: pickWorkflowForIncoming($workflows, '', $adSourceId);
+    if (empty($session['workflow_id']) && $wfForSync) {
+        $session['workflow_id'] = $wfForSync['id'];
+        $session['workflow_name'] = $wfForSync['name'];
+    }
+
+    $session['lead_tag'] = 'call_requested';
+    $session['bot_paused'] = true;
+    $session['drip_stopped'] = true;
+    saveSession($sessionFile, $session);
+
+    if ($isCallMeAction) {
+        $replyMsg = "Sure thing, *{$firstName}*! 📞 We've notified our *{$teamName}* team to call you on *+{$fromPhone}*.\n\nIf you have a preferred time to speak, feel free to drop a quick note right here!";
+        $sheetStage = 'CALL_REQUESTED';
+        $actionLabel = 'Call Requested';
+    } else {
+        $replyMsg = "Happy to help, *{$firstName}*! 💬 Please type your question right here — we've paused the automated bot so a specialist from *{$teamName}* can reply to you personally.";
+        $sheetStage = 'HUMAN_QUESTION';
+        $actionLabel = 'Question / Human Chat';
+    }
+
+    sendWhatsAppText($activePhoneNumberId, $fromPhone, $replyMsg);
+    syncToGoogleSheet($session, $sheetStage, "WhatsApp [{$session['workflow_name']}]: {$actionLabel}", $wfForSync);
+
+    $rawInd = trim((string)($session['profile']['businessType'] ?? ''));
+    if ($rawInd === 'WhatsApp Funnel Lead') $rawInd = '';
+    sendLeadHandoverAlertEmail([
+        'name' => $session['profile']['name'] ?? 'WhatsApp Lead',
+        'phone' => preg_replace('/\D/', '', $fromPhone),
+        'industry' => $rawInd,
+        'workflow_name' => $session['workflow_name'] ?: ($wfForSync['name'] ?? ''),
+        'action_type' => $actionLabel,
+        'user_text' => $userText,
+    ]);
+
+    echo json_encode(['status' => 'ok', 'lead_tag' => 'call_requested', 'bot_paused' => true]);
+    exit;
+}
+
+if ($selectedId === 'drip_book') {
+    $wfForBook = findWorkflowById($workflows, $session['workflow_id'] ?? '') ?: pickWorkflowForIncoming($workflows, '', $adSourceId);
+    $session['workflow_id'] = $wfForBook['id'];
+    $session['workflow_name'] = $wfForBook['name'];
+    $session['bot_paused'] = false;
+    if (empty($session['qualification']['appointment_slot'])) {
+        $session['lead_tag'] = 'open';
+        $session['drip_stopped'] = false;
+    }
+
+    $calStep = findFirstCalendarStepInWorkflow($wfForBook);
+    $targetStep = $calStep ?: ($wfForBook['steps'][0] ?? null);
+
+    if ($targetStep) {
+        $session['step'] = $targetStep['id'];
+        saveSession($sessionFile, $session);
+        sendWorkflowStep($activePhoneNumberId, $fromPhone, $targetStep, $session, '');
+        saveSession($sessionFile, $session);
+        syncToGoogleSheet($session, 'BOOKING_STARTED', "WhatsApp [{$wfForBook['name']}]: 1-Tap Direct Slot Picker", $wfForBook);
+        echo json_encode(['status' => 'ok', 'workflow' => $wfForBook['id'], 'step' => $session['step']]);
+        exit;
+    }
+}
+
 // ==================== 4. DYNAMIC WORKFLOW ENGINE ====================
 
 // CASE A: Start a fresh workflow!
@@ -204,11 +313,15 @@ if ($session['step'] === 'start') {
 
     if (($firstStep['type'] ?? '') === 'complete') {
         $session['step'] = 'completed';
+        $session['lead_tag'] = 'completed';
+        $session['drip_stopped'] = true;
         saveSession($sessionFile, $session);
         sendCompletionStep($activePhoneNumberId, $fromPhone, $firstStep, $session, '', $userText);
         syncToGoogleSheet($session, 'COMPLETED', "WhatsApp [{$workflow['name']}]: Completed", $workflow);
     } else {
         $session['step'] = $firstStep['id'];
+        $session['lead_tag'] = 'open';
+        $session['drip_stopped'] = false;
         saveSession($sessionFile, $session);
         sendWorkflowStep($activePhoneNumberId, $fromPhone, $firstStep, $session, '');
         syncToGoogleSheet($session, 'WA_STARTED', "WhatsApp [{$workflow['name']}]: Started ({$firstStep['title']})", $workflow);
@@ -242,6 +355,24 @@ if ($session['step'] === 'completed') {
     }
 
     echo json_encode(['status' => 'ok', 'step' => 'completed']);
+    exit;
+}
+
+// CASE B2: Closed / Opted-out state — stay quiet on polite closers, or hand over to human if customer asks a new question
+if ($session['step'] === 'closed_optout') {
+    $politeClosers = ['ok', 'okay', 'k', 'kk', 'thanks', 'thank you', 'thankyou', 'thx', 'tnx', 'got it', 'noted', 'bye', '👍', '🙏'];
+    if ($cleanLowerText !== '' && !in_array($cleanLowerText, $politeClosers, true)) {
+        $brand = getBrandSettings();
+        $teamName = trim((string)($brand['business_name'] ?? $brand['app_name'] ?? 'our')) ?: 'our';
+        $firstName = explode(' ', trim($session['profile']['name'] ?: 'there'))[0] ?: 'there';
+        $session['lead_tag'] = 'call_requested';
+        $session['bot_paused'] = true;
+        saveSession($sessionFile, $session);
+        sendWhatsAppText($activePhoneNumberId, $fromPhone, "Thanks for reaching back out, {$firstName}! Our *{$teamName}* team has received your message and will reply here shortly. 🙌\n\n_(Or send *Hi* / *restart* anytime to book a 1-on-1 slot.)_");
+    } else {
+        saveSession($sessionFile, $session);
+    }
+    echo json_encode(['status' => 'ok', 'step' => 'closed_optout']);
     exit;
 }
 
@@ -369,6 +500,8 @@ if ($stepType === 'text') {
     if ($meetLink !== '') {
         $session['qualification']['meet_link'] = $meetLink;
     }
+    $session['lead_tag'] = 'booked';
+    $session['drip_stopped'] = true;
     unset($session['cal_selected_date'], $session['cal_days']);
     $reaction = renderTemplateText($stepObj['reaction'] ?? '', $session, $savedValue);
     $overrideNextId = trim((string)($stepObj['next_step'] ?? ''));
@@ -419,11 +552,14 @@ $nextStepId = getNextWorkflowStepId($workflow, $curStepId, $overrideNextId);
 
 if ($nextStepId === 'completed') {
     $session['step'] = 'completed';
+    $session['lead_tag'] = !empty($session['qualification']['appointment_slot']) ? 'booked' : 'completed';
+    $session['drip_stopped'] = true;
     saveSession($sessionFile, $session);
     if ($reaction !== '') {
         sendWhatsAppText($activePhoneNumberId, $fromPhone, $reaction);
     }
-    syncToGoogleSheet($session, 'COMPLETED', "WhatsApp [{$workflow['name']}]: Completed", $workflow);
+    $doneStage = ($session['lead_tag'] === 'booked') ? 'BOOKED' : 'COMPLETED';
+    syncToGoogleSheet($session, $doneStage, "WhatsApp [{$workflow['name']}]: Completed", $workflow);
     echo json_encode(['status' => 'ok', 'step' => 'completed']);
     exit;
 }
@@ -433,13 +569,16 @@ $nextStepObj = $nextInfo['step'] ?? null;
 
 if (!$nextStepObj || ($nextStepObj['type'] ?? '') === 'complete') {
     $session['step'] = 'completed';
+    $session['lead_tag'] = !empty($session['qualification']['appointment_slot']) ? 'booked' : 'completed';
+    $session['drip_stopped'] = true;
     saveSession($sessionFile, $session);
     if ($nextStepObj) {
         sendCompletionStep($activePhoneNumberId, $fromPhone, $nextStepObj, $session, $reaction, $savedValue);
     } elseif ($reaction !== '') {
         sendWhatsAppText($activePhoneNumberId, $fromPhone, $reaction);
     }
-    syncToGoogleSheet($session, 'COMPLETED', "WhatsApp [{$workflow['name']}]: Completed ({$savedValue})", $workflow);
+    $doneStage = ($session['lead_tag'] === 'booked') ? 'BOOKED' : 'COMPLETED';
+    syncToGoogleSheet($session, $doneStage, "WhatsApp [{$workflow['name']}]: Completed ({$savedValue})", $workflow);
 } else {
     $session['step'] = $nextStepId;
     saveSession($sessionFile, $session);
@@ -820,48 +959,7 @@ function buildReadableAnswersMap($session, $workflow) {
 }
 
 function syncToGoogleSheet($session, $stage, $lastStep, $workflow = null) {
-    $wfName = $session['workflow_name'] ?: ($workflow['name'] ?? 'Reach Skyline Qualification Funnel');
-    $answersMap = buildReadableAnswersMap($session, $workflow);
-    $wfHeaders = [];
-    if (is_array($workflow) && !empty($workflow['steps'])) {
-        foreach ($workflow['steps'] as $idx => $st) {
-            if (($st['type'] ?? '') === 'complete') continue;
-            $t = trim((string)($st['title'] ?? '')) ?: ('Question ' . ($idx + 1));
-            if (!in_array($t, $wfHeaders, true)) {
-                $wfHeaders[] = $t;
-            }
-        }
-    }
-    $record = [
-        'action' => 'UPSERT_LEAD',
-        'source' => 'WhatsApp',
-        'workflowId' => $session['workflow_id'] ?: ($workflow['id'] ?? 'wf_qualification'),
-        'workflowName' => $wfName,
-        'sheetTab' => buildSheetTabName($wfName),
-        'workflowHeaders' => $wfHeaders,
-        'sessionId' => $session['session_id'],
-        'stage' => $stage,
-        'lastStep' => $lastStep,
-        'timestamp' => gmdate('c'),
-        'profile' => $session['profile'],
-        'qualification' => $session['qualification'],
-        'answersMap' => (object)$answersMap,
-    ];
-
-    $ch = curl_init(getActiveGoogleScriptUrl());
-    applyCurlSslCompat($ch);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($record));
-    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-    curl_setopt($ch, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
-    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 4);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 8);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, [
-        'Content-Type: text/plain;charset=utf-8',
-    ]);
-    curl_exec($ch);
-    curl_close($ch);
+    syncSessionLeadStageToSheet($session, $stage, $lastStep, $workflow);
 }
 
 // ==================== HELPERS ====================
@@ -873,6 +971,10 @@ function createFreshSession($phone, $profileName) {
         'workflow_id' => '',
         'workflow_name' => '',
         'step' => 'start',
+        'lead_tag' => 'open',
+        'drip_stage' => 0,
+        'last_drip_sent_at' => 0,
+        'drip_stopped' => false,
         'bot_paused' => false,
         'last_msg_id' => '',
         'last_user_msg_at' => time(),

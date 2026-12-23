@@ -606,4 +606,54 @@ function sendAppointmentBookingEmail($booking) {
       </div>";
     return sendBrandedHtmlEmail($toEmail, $subj, $html, $plainBooking);
 }
+
+function sendLeadHandoverAlertEmail($leadInfo) {
+    $settings = getAlertSettings();
+    $toEmail = trim((string)($settings['admin_email'] ?? ''));
+    if ($toEmail === '' || !filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
+        return false;
+    }
+
+    $brand = getBrandSettings();
+    $appName = htmlspecialchars($brand['app_name'], ENT_QUOTES, 'UTF-8');
+    $name = trim((string)($leadInfo['name'] ?? 'WhatsApp Lead')) ?: 'WhatsApp Lead';
+    $phone = trim((string)($leadInfo['phone'] ?? ''));
+    $industry = trim((string)($leadInfo['industry'] ?? '')) ?: 'Not specified';
+    $wfName = trim((string)($leadInfo['workflow_name'] ?? 'Reach Skyline Qualification Funnel'));
+    $actionType = trim((string)($leadInfo['action_type'] ?? 'Call Requested'));
+    $userNote = trim((string)($leadInfo['user_text'] ?? ''));
+
+    $subj = "[{$actionType}] {$name} (+{$phone}) needs your reply";
+    $plain = "{$brand['app_name']} - Lead Handover Alert ({$actionType})\n\n"
+        . "Customer Name: {$name}\n"
+        . "WhatsApp / Phone: +{$phone}\n"
+        . "Request Type: {$actionType}\n"
+        . "Industry: {$industry}\n"
+        . "Workflow: {$wfName}\n"
+        . ($userNote !== '' ? "Last Tap / Message: {$userNote}\n" : '')
+        . "Bot Status: Auto-Paused for Human Reply\n\n"
+        . "Reply in Live Chat Inbox: https://reachskyline.com/chat-session/dashboard";
+
+    $html = "
+      <div style=\"font-family:Arial,sans-serif;max-width:560px;margin:0 auto;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;\">
+        <div style=\"background:#0f172a;color:#ffffff;padding:18px 22px;\">
+          <div style=\"font-size:12px;opacity:0.85;text-transform:uppercase;\">{$appName} • Human Handover</div>
+          <div style=\"font-size:18px;font-weight:700;margin-top:4px;\">" . htmlspecialchars($actionType, ENT_QUOTES, 'UTF-8') . " on WhatsApp</div>
+        </div>
+        <div style=\"padding:20px 22px;color:#0f172a;font-size:14px;\">
+          <p style=\"margin:0 0 14px;color:#334155;line-height:1.5;\">A WhatsApp lead tapped <strong>" . htmlspecialchars($userNote ?: $actionType, ENT_QUOTES, 'UTF-8') . "</strong>. The automated bot has been paused for this contact so your team can call or reply directly.</p>
+          <table style=\"width:100%;border-collapse:collapse;\">
+            <tr><td style=\"padding:8px 0;color:#64748b;width:140px;\">Customer Name</td><td style=\"padding:8px 0;font-weight:700;\">" . htmlspecialchars($name, ENT_QUOTES, 'UTF-8') . "</td></tr>
+            <tr><td style=\"padding:8px 0;color:#64748b;\">WhatsApp / Phone</td><td style=\"padding:8px 0;font-weight:600;\">+" . htmlspecialchars($phone, ENT_QUOTES, 'UTF-8') . "</td></tr>
+            <tr><td style=\"padding:8px 0;color:#64748b;\">Request Type</td><td style=\"padding:8px 0;font-weight:700;color:#d97706;\">" . htmlspecialchars($actionType, ENT_QUOTES, 'UTF-8') . "</td></tr>
+            <tr><td style=\"padding:8px 0;color:#64748b;\">Industry</td><td style=\"padding:8px 0;\">" . htmlspecialchars($industry, ENT_QUOTES, 'UTF-8') . "</td></tr>
+            <tr><td style=\"padding:8px 0;color:#64748b;\">Workflow</td><td style=\"padding:8px 0;\">" . htmlspecialchars($wfName, ENT_QUOTES, 'UTF-8') . "</td></tr>
+          </table>
+          <div style=\"margin-top:16px;\">
+            <a href=\"https://reachskyline.com/chat-session/dashboard\" style=\"display:inline-block;background:#059669;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:600;font-size:13px;\">Open Chat Inbox</a>
+          </div>
+        </div>
+      </div>";
+    return sendBrandedHtmlEmail($toEmail, $subj, $html, $plain);
+}
 ?>

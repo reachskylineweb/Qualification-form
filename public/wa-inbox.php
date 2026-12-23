@@ -133,7 +133,15 @@ if (isset($_GET['api'])) {
             $messages = is_array($data['messages'] ?? null) ? $data['messages'] : [];
             $lastMsg = !empty($messages) ? $messages[count($messages) - 1] : null;
             $lastUserAt = (int)($data['last_user_msg_at'] ?? ($data['updated_at'] ?? 0));
-            $windowSecondsLeft = max(0, ($lastUserAt + 86400) - time());
+            $isAdLead = !empty($data['ad_source_id']);
+            $adRefAt = (int)($data['ad_referral_at'] ?? $lastUserAt);
+            $cswLeft = max(0, ($lastUserAt + 86400) - time());
+            $adLeft = $isAdLead ? max(0, ($adRefAt + 259200) - time()) : 0;
+            $windowSecondsLeft = max($cswLeft, $adLeft);
+            $leadTag = deriveSessionLeadTag($data);
+            if ($leadTag === 'booked' && ($data['step'] ?? '') !== 'completed') {
+                $completedLeads++;
+            }
 
             $qualPreview = [];
             if (!empty($data['qualification']) && is_array($data['qualification'])) {
@@ -156,6 +164,9 @@ if (isset($_GET['api'])) {
                 'workflow_id' => $wfId,
                 'workflow_name' => $wfName,
                 'step' => $data['step'] ?? 'start',
+                'lead_tag' => $leadTag,
+                'drip_stage' => max(0, (int)($data['drip_stage'] ?? 0)),
+                'is_ad_lead' => $isAdLead,
                 'revenue' => $data['qualification']['revenue_today'] ?? '',
                 'ad_spend' => $data['qualification']['marketing_spend'] ?? '',
                 'answers_preview' => implode(' • ', $qualPreview),
@@ -199,7 +210,12 @@ if (isset($_GET['api'])) {
             exit;
         }
         $lastUserAt = (int)($data['last_user_msg_at'] ?? ($data['updated_at'] ?? 0));
-        $windowSecondsLeft = max(0, ($lastUserAt + 86400) - time());
+        $isAdLead = !empty($data['ad_source_id']);
+        $adRefAt = (int)($data['ad_referral_at'] ?? $lastUserAt);
+        $windowSecondsLeft = max(
+            max(0, ($lastUserAt + 86400) - time()),
+            $isAdLead ? max(0, ($adRefAt + 259200) - time()) : 0
+        );
 
         echo json_encode([
             'ok' => true,
@@ -212,6 +228,9 @@ if (isset($_GET['api'])) {
                 'workflow_id' => $data['workflow_id'] ?: 'wf_qualification',
                 'workflow_name' => $data['workflow_name'] ?: 'Reach Skyline Qualification Funnel',
                 'step' => $data['step'] ?? 'start',
+                'lead_tag' => deriveSessionLeadTag($data),
+                'drip_stage' => max(0, (int)($data['drip_stage'] ?? 0)),
+                'is_ad_lead' => $isAdLead,
                 'bot_paused' => !empty($data['bot_paused']),
                 'updated_at' => (int)($data['updated_at'] ?? (@filemtime($file) ?: 0)),
                 'window_seconds_left' => $windowSecondsLeft,
@@ -419,7 +438,7 @@ if (isset($_GET['api'])) {
         $cleanKeywords = array_values(array_filter(array_map('trim', $wf['keywords'] ?? [])));
         $cleanAdIds = array_values(array_filter(array_map('trim', $wf['ad_ids'] ?? [])));
 
-        $newRecord = [
+        $newRecord = normalizeWorkflowDripConfig([
             'id' => $wfId,
             'name' => trim((string)$wf['name']),
             'description' => trim((string)($wf['description'] ?? '')),
@@ -427,12 +446,16 @@ if (isset($_GET['api'])) {
             'is_default' => $isDefault,
             'reminder_enabled' => $hasCalendarStep && !empty($wf['reminder_enabled']),
             'reminder_minutes' => max(5, min(10080, (int)($wf['reminder_minutes'] ?? 60))),
+            'drip_enabled' => !array_key_exists('drip_enabled', $wf) ? true : !empty($wf['drip_enabled']),
+            'drip_quiet_start' => isset($wf['drip_quiet_start']) ? (int)$wf['drip_quiet_start'] : 9,
+            'drip_quiet_end' => isset($wf['drip_quiet_end']) ? (int)$wf['drip_quiet_end'] : 20,
+            'drip_steps' => is_array($wf['drip_steps'] ?? null) ? $wf['drip_steps'] : getDefaultDripSteps(),
             'keywords' => $cleanKeywords,
             'ad_ids' => $cleanAdIds,
             'created_at' => (int)($wf['created_at'] ?? time()),
             'updated_at' => time(),
             'steps' => $cleanSteps,
-        ];
+        ]);
 
         $replaced = false;
         foreach ($workflows as $i => $existing) {
@@ -457,7 +480,7 @@ if (isset($_GET['api'])) {
         saveWorkflows($workflows);
 
         // Automatically sync Google Sheet tab & exact question column headers!
-        $qHeaders = [];
+        $qHeaders = ['Lead Status'];
         foreach ($cleanSteps as $st) {
             if (($st['type'] ?? '') === 'complete') continue;
             $t = trim((string)($st['title'] ?? ''));
@@ -631,10 +654,12 @@ if (isset($_GET['api'])) {
     if ($apiAction === 'run_reminders' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $forceId = trim((string)($input['booking_id'] ?? ''));
+        $forceDripPhone = preg_replace('/\D/', '', (string)($input['drip_phone'] ?? ''));
         $res = processDueAppointmentReminders([
             'dry_run' => false,
             'force_booking_id' => $forceId,
-            'source' => $forceId !== '' ? 'manual_single' : 'manual_dashboard',
+            'force_drip_phone' => $forceDripPhone,
+            'source' => ($forceId !== '' || $forceDripPhone !== '') ? 'manual_single' : 'manual_dashboard',
         ]);
         echo json_encode($res);
         exit;
@@ -1097,8 +1122,10 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     .badge-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
     .badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; display: inline-flex; align-items: center; gap: 4px; }
     .badge-done { background: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; }
+    .badge-call { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
     .badge-prog { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
     .badge-paused { background: #fff1f2; color: #e11d48; border: 1px solid #fecdd3; }
+    .badge-cold { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
     .badge-wf { background: var(--surface-2); color: #475569; border: 1px solid var(--border); font-weight: 500; }
 
     /* CRM Tables */
@@ -1121,10 +1148,10 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       background: var(--bg); color: var(--text); font-size: 12.5px; outline: none;
     }
     .search-box input:focus, .search-box select:focus { border-color: var(--primary); background: #fff; }
-    .filter-pills { display: flex; gap: 5px; }
+    .filter-pills { display: flex; flex-wrap: wrap; gap: 5px; }
     .filter-pill {
-      flex: 1; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg);
-      color: var(--muted); font-size: 11.5px; font-weight: 600; cursor: pointer;
+      padding: 5px 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg);
+      color: var(--muted); font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
     }
     .filter-pill.active { background: var(--primary-soft); color: var(--primary); border-color: var(--primary-border); }
 
@@ -1572,8 +1599,11 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
               <input type="text" id="searchInput" placeholder="Search name, company, or phone..." />
               <div class="filter-pills">
                 <button type="button" class="filter-pill active" id="inboxPillAll" data-status="all" onclick="setInboxStatusFilter('all')">All</button>
-                <button type="button" class="filter-pill" id="inboxPillCompleted" data-status="completed" onclick="setInboxStatusFilter('completed')">Completed</button>
-                <button type="button" class="filter-pill" id="inboxPillProgress" data-status="progress" onclick="setInboxStatusFilter('progress')">Not Completed</button>
+                <button type="button" class="filter-pill" id="inboxPillBooked" data-status="booked" onclick="setInboxStatusFilter('booked')">Booked</button>
+                <button type="button" class="filter-pill" id="inboxPillCall" data-status="call_requested" onclick="setInboxStatusFilter('call_requested')">Call Req</button>
+                <button type="button" class="filter-pill" id="inboxPillOpen" data-status="open" onclick="setInboxStatusFilter('open')">Open</button>
+                <button type="button" class="filter-pill" id="inboxPillOptout" data-status="not_interested" onclick="setInboxStatusFilter('not_interested')">Closed</button>
+                <button type="button" class="filter-pill" id="inboxPillCold" data-status="cold" onclick="setInboxStatusFilter('cold')">Cold</button>
               </div>
               <select id="wfFilterSelect">
                 <option value="">All Workflows</option>
@@ -1643,8 +1673,11 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;" id="contactsStatusPills">
               <button type="button" class="filter-pill active" id="cPillAll" data-cstatus="all" onclick="setContactsStatusFilter('all')">All</button>
-              <button type="button" class="filter-pill" id="cPillCompleted" data-cstatus="completed" onclick="setContactsStatusFilter('completed')">Completed</button>
-              <button type="button" class="filter-pill" id="cPillProgress" data-cstatus="progress" onclick="setContactsStatusFilter('progress')">Not Completed</button>
+              <button type="button" class="filter-pill" id="cPillBooked" data-cstatus="booked" onclick="setContactsStatusFilter('booked')">Booked / Done</button>
+              <button type="button" class="filter-pill" id="cPillCall" data-cstatus="call_requested" onclick="setContactsStatusFilter('call_requested')">Call Requested</button>
+              <button type="button" class="filter-pill" id="cPillOpen" data-cstatus="open" onclick="setContactsStatusFilter('open')">Open (In Drip)</button>
+              <button type="button" class="filter-pill" id="cPillOptout" data-cstatus="not_interested" onclick="setContactsStatusFilter('not_interested')">Not Interested</button>
+              <button type="button" class="filter-pill" id="cPillCold" data-cstatus="cold" onclick="setContactsStatusFilter('cold')">Cold (No Reply)</button>
             </div>
             <div class="crm-table-wrap" style="overflow-x:auto;" id="contactsTableWrap"></div>
           </div>
@@ -1721,6 +1754,32 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                         <button type="button" class="var-chip" onclick="setReminderPreset(1440)">1 day</button>
                       </div>
                       <span id="wfReminderOffHint" style="font-size:11.5px;color:var(--muted);">Add a Calendar Slot step to enable reminders</span>
+                    </div>
+                  </div>
+
+                  <div id="wfDripCardWrap" style="margin-top:10px;padding:10px 12px;border:1px solid #a7f3d0;border-radius:10px;background:#ecfdf5;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+                      <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#065f46;cursor:pointer;">
+                        <input type="checkbox" id="wfDripEnabled" checked onchange="toggleWfDripUI()" />
+                        <span>Auto Follow-Up Drop-Off Leads (₹0 Free Window — 4h / 20h / 48h / 68h)</span>
+                      </label>
+                      <button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;background:#fff;" onclick="toggleDripEditorPanel()">
+                        Customize 4 Follow-Ups &amp; Hours ▾
+                      </button>
+                    </div>
+                    <div style="font-size:11.5px;color:#047857;margin-top:4px;">
+                      Direct chats get 2 touches (&lt;24h) • Meta Ad leads get 4 touches (&lt;72h) • 1-tap jump straight to Calendar Slot • ₹0 Meta template fees.
+                    </div>
+                    <div id="wfDripConfigBox" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid #a7f3d0;">
+                      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:12px;color:#064e3b;">
+                        <strong>Daytime Send Window (IST):</strong>
+                        <span>From</span>
+                        <input type="number" id="wfDripQuietStart" class="field-input" min="0" max="23" value="9" style="width:64px;padding:4px 7px;background:#fff;text-align:center;" onchange="updateDripHoursUI()" />
+                        <span>:00 hrs to</span>
+                        <input type="number" id="wfDripQuietEnd" class="field-input" min="1" max="24" value="20" style="width:64px;padding:4px 7px;background:#fff;text-align:center;" onchange="updateDripHoursUI()" />
+                        <span>:00 hrs (e.g. 9 to 20 = 9 AM – 8 PM IST)</span>
+                      </div>
+                      <div id="wfDripStepsEditorList" style="display:flex;flex-direction:column;gap:8px;"></div>
                     </div>
                   </div>
 
@@ -2225,9 +2284,62 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     function getReadableStepTitle(wfId, stepId) {
       if (!stepId || stepId === 'start') return 'Started';
       if (stepId === 'completed') return 'Completed';
+      if (stepId === 'closed_optout') return 'Closed (Not Interested)';
       const wf = allWorkflows.find(w => w.id === wfId);
       const step = wf?.steps?.find(s => s.id === stepId);
       return step?.title ? ('At: ' + step.title) : stepId.replace(/_/g, ' ');
+    }
+
+    function getDefaultClientDripSteps() {
+      return [
+        {
+          id: 'drip_1', title: 'Follow-Up 1 — Quick Intro & Call Agenda (4h)', delay_hours: 4, ad_72h_only: false,
+          message: "Hi {first_name}! 👋 Quick intro from *{brand}*.\n\nWe help businesses build predictable qualified leads & conversions without wasting ad spend.\n\nOn a short *15–20 min 1-on-1 call* we cover:\n• Your current growth bottleneck\n• What's working vs. leaking\n• A clear next step (no hard sell)\n\nWould you like to pick a time slot right here in chat?",
+          buttons: [{ id: 'drip_book', title: 'Book 1-on-1 Slot' }, { id: 'drip_question', title: 'Have a Question' }, { id: 'drip_optout', title: 'Not Interested' }],
+        },
+        {
+          id: 'drip_2', title: 'Follow-Up 2 — Direct 10-Sec Calendar Nudge (20h)', delay_hours: 20, ad_72h_only: false,
+          message: "Hi {first_name}, just checking in before our 24h chat window closes! 🙂\n\nYou can pick a convenient *1-on-1 Google Meet slot* right inside this WhatsApp chat in 10 seconds.\n\nIf the timing isn't right, tap *Not Interested* and we'll close your enquiry cleanly so no one disturbs you.",
+          buttons: [{ id: 'drip_book', title: 'Pick Call Slot' }, { id: 'drip_callme', title: 'Call Me Instead' }, { id: 'drip_optout', title: 'Not Interested' }],
+        },
+        {
+          id: 'drip_3', title: 'Follow-Up 3 — Social Proof & Roadmap (48h • 72h Ad Window)', delay_hours: 48, ad_72h_only: true,
+          message: "Hi {first_name}, many business owners in *{industry}* reached out at a similar stage before streamlining their lead pipeline with *{brand}*.\n\nHappy to share a quick roadmap tailored to your business on a short 1-on-1 call — or tap *Close Enquiry* if this isn't a priority right now.",
+          buttons: [{ id: 'drip_book', title: 'Book Slot Now' }, { id: 'drip_question', title: 'Ask a Question' }, { id: 'drip_optout', title: 'Close Enquiry' }],
+        },
+        {
+          id: 'drip_4', title: 'Follow-Up 4 — Polite Final Close (68h • 72h Ad Window)', delay_hours: 68, ad_72h_only: true,
+          message: "Hi {first_name}, this will be our last automatic message here so we don't crowd your WhatsApp. 🙏\n\nIf you'd still like to explore how *{brand}* can help, tap *Book Call* below before this window closes — otherwise we'll close your file cleanly.\n\nWishing you great growth ahead!",
+          buttons: [{ id: 'drip_book', title: 'Book Call' }, { id: 'drip_optout', title: 'Not Interested' }],
+        },
+      ];
+    }
+
+    function getLeadTag(c) {
+      if (!c) return 'open';
+      if (c.lead_tag) return c.lead_tag;
+      if (c.step === 'closed_optout') return 'not_interested';
+      if (c.step === 'completed') return 'completed';
+      return 'open';
+    }
+
+    function matchesLeadFilter(c, filterVal) {
+      if (!filterVal || filterVal === 'all') return true;
+      const tag = getLeadTag(c);
+      if (filterVal === 'booked') return tag === 'booked' || tag === 'completed';
+      return tag === filterVal;
+    }
+
+    function renderLeadStatusBadge(c) {
+      const tag = getLeadTag(c);
+      if (tag === 'booked') return '<span class="badge badge-done">📅 Booked</span>';
+      if (tag === 'call_requested') return '<span class="badge badge-call">📞 Call Requested</span>';
+      if (tag === 'completed') return '<span class="badge badge-done">✓ Completed</span>';
+      if (tag === 'not_interested') return '<span class="badge badge-cold">✕ Not Interested</span>';
+      if (tag === 'cold') return '<span class="badge badge-cold">❄ Cold (No Reply)</span>';
+      const maxD = c.is_ad_lead ? 4 : 2;
+      const dripNote = c.drip_stage > 0 ? ` • Drip ${c.drip_stage}/${maxD}` : '';
+      return `<span class="badge badge-prog">● Open${esc(dripNote)} (${esc(getReadableStepTitle(c.workflow_id, c.step))})</span>`;
     }
 
     window.openWorkflowLeads = function(wfId, targetTab = 'contacts') {
@@ -2323,7 +2435,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 </div>
               </td>
               <td>${esc(c.businessName || '-')}</td>
-              <td>${c.step === 'completed' ? '<span class="badge badge-done">Completed</span>' : `<span class="badge badge-prog">${esc(getReadableStepTitle(c.workflow_id, c.step))}</span>`}</td>
+              <td>${renderLeadStatusBadge(c)}</td>
               <td style="color:var(--muted);font-size:12px;">${formatTime(c.updated_at)}</td>
               <td style="text-align:right;"><button type="button" class="btn-outline" style="padding:4px 10px;font-size:12px;" onclick="switchTab('inbox'); selectChat('${c.phone_key}');">Chat</button></td>
             </tr>`).join('')}</tbody></table>`;
@@ -2378,20 +2490,21 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         return matchWf && matchQ;
       });
 
-      const doneCount = wfScoped.filter(c => c.step === 'completed').length;
-      const incCount = wfScoped.length - doneCount;
-      const pAll = document.getElementById('cPillAll');
-      const pDone = document.getElementById('cPillCompleted');
-      const pInc = document.getElementById('cPillProgress');
-      if (pAll) pAll.textContent = `All (${wfScoped.length})`;
-      if (pDone) pDone.textContent = `Completed (${doneCount})`;
-      if (pInc) pInc.textContent = `Not Completed (${incCount})`;
+      const bookedCount = wfScoped.filter(c => matchesLeadFilter(c, 'booked')).length;
+      const callCount = wfScoped.filter(c => getLeadTag(c) === 'call_requested').length;
+      const openCount = wfScoped.filter(c => getLeadTag(c) === 'open').length;
+      const optCount = wfScoped.filter(c => getLeadTag(c) === 'not_interested').length;
+      const coldCount = wfScoped.filter(c => getLeadTag(c) === 'cold').length;
 
-      const rows = wfScoped.filter(c => {
-        if (contactsStatusFilter === 'completed') return c.step === 'completed';
-        if (contactsStatusFilter === 'progress') return c.step !== 'completed';
-        return true;
-      });
+      const setTxt = (id, lbl) => { const el = document.getElementById(id); if (el) el.textContent = lbl; };
+      setTxt('cPillAll', `All (${wfScoped.length})`);
+      setTxt('cPillBooked', `Booked / Done (${bookedCount})`);
+      setTxt('cPillCall', `Call Requested (${callCount})`);
+      setTxt('cPillOpen', `Open (${openCount})`);
+      setTxt('cPillOptout', `Not Interested (${optCount})`);
+      setTxt('cPillCold', `Cold (${coldCount})`);
+
+      const rows = wfScoped.filter(c => matchesLeadFilter(c, contactsStatusFilter));
 
       if (!rows.length) {
         wrap.innerHTML = '<div style="padding:28px;color:var(--muted);text-align:center;">No contacts match this filter.</div>';
@@ -2412,8 +2525,8 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
             </td>
             <td>${esc(c.businessName || '-')}${c.designation ? '<br/><span style="color:var(--muted);font-size:11.5px;">' + esc(c.designation) + '</span>' : ''}</td>
             <td style="max-width:260px;">${c.answers_preview ? '<span style="font-size:12px;color:var(--text);">' + esc(c.answers_preview) + '</span>' : '<span style="color:var(--muted);">-</span>'}</td>
-            <td><span class="badge badge-wf">${esc(c.workflow_name || '')}</span></td>
-            <td>${c.step === 'completed' ? '<span class="badge badge-done">Completed</span>' : `<span class="badge badge-prog">${esc(getReadableStepTitle(c.workflow_id, c.step))}</span>`}</td>
+            <td><span class="badge badge-wf">${esc(c.workflow_name || '')}</span>${c.is_ad_lead ? ' <span class="badge badge-done">72h Ad</span>' : ''}</td>
+            <td>${renderLeadStatusBadge(c)}</td>
             <td>
               <div style="display:flex;gap:6px;">
                 <button type="button" class="btn-primary" style="padding:4px 10px;font-size:12px;" onclick="switchTab('inbox'); selectChat('${c.phone_key}');">Live Chat</button>
@@ -2443,20 +2556,21 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         return matchWf && matchQ;
       });
 
-      const doneCount = wfScoped.filter(c => c.step === 'completed').length;
-      const incCount = wfScoped.length - doneCount;
-      const iAll = document.getElementById('inboxPillAll');
-      const iDone = document.getElementById('inboxPillCompleted');
-      const iInc = document.getElementById('inboxPillProgress');
-      if (iAll) iAll.textContent = `All (${wfScoped.length})`;
-      if (iDone) iDone.textContent = `Completed (${doneCount})`;
-      if (iInc) iInc.textContent = `Not Completed (${incCount})`;
+      const bookedCount = wfScoped.filter(c => matchesLeadFilter(c, 'booked')).length;
+      const callCount = wfScoped.filter(c => getLeadTag(c) === 'call_requested').length;
+      const openCount = wfScoped.filter(c => getLeadTag(c) === 'open').length;
+      const optCount = wfScoped.filter(c => getLeadTag(c) === 'not_interested').length;
+      const coldCount = wfScoped.filter(c => getLeadTag(c) === 'cold').length;
 
-      const filtered = wfScoped.filter(c => {
-        if (inboxStatusFilter === 'completed') return c.step === 'completed';
-        if (inboxStatusFilter === 'progress') return c.step !== 'completed';
-        return true;
-      });
+      const setTxt = (id, lbl) => { const el = document.getElementById(id); if (el) el.textContent = lbl; };
+      setTxt('inboxPillAll', `All (${wfScoped.length})`);
+      setTxt('inboxPillBooked', `Booked (${bookedCount})`);
+      setTxt('inboxPillCall', `Call Req (${callCount})`);
+      setTxt('inboxPillOpen', `Open (${openCount})`);
+      setTxt('inboxPillOptout', `Closed (${optCount})`);
+      setTxt('inboxPillCold', `Cold (${coldCount})`);
+
+      const filtered = wfScoped.filter(c => matchesLeadFilter(c, inboxStatusFilter));
 
       if (!filtered.length) {
         chatListEl.innerHTML = '<div style="padding:28px;text-align:center;color:var(--muted);font-size:13px;">No matching WhatsApp chats found.</div>';
@@ -2465,12 +2579,8 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
       chatListEl.innerHTML = filtered.map(c => {
         const isActive = c.phone_key === activePhoneKey;
-        const statusBadge = c.bot_paused
-          ? '<span class="badge badge-paused">Bot Paused</span>'
-          : (c.step === 'completed'
-            ? '<span class="badge badge-done">Completed</span>'
-            : `<span class="badge badge-prog">${esc(getReadableStepTitle(c.workflow_id, c.step))}</span>`);
-        const wfBadge = c.workflow_name ? `<span class="badge badge-wf">${esc(c.workflow_name)}</span>` : '';
+        const statusBadge = renderLeadStatusBadge(c) + (c.bot_paused && getLeadTag(c) !== 'call_requested' ? ' <span class="badge badge-paused">Bot Paused</span>' : '');
+        const wfBadge = (c.workflow_name ? `<span class="badge badge-wf">${esc(c.workflow_name)}</span>` : '') + (c.is_ad_lead ? '<span class="badge badge-done">Ad 72h</span>' : '');
         const sub = [c.businessName, c.designation, '+' + c.phone].filter(Boolean).join(' • ');
         return `
           <div class="chat-item ${isActive ? 'active' : ''}" onclick="selectChat('${c.phone_key}')">
@@ -2505,7 +2615,8 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
 
       if (chat.window_seconds_left > 0) {
         const hrs = Math.ceil(chat.window_seconds_left / 3600);
-        windowStatus.innerHTML = `<span class="window-open">● Free 24h reply window open (~${hrs}h left — ₹0)</span>`;
+        const winType = chat.is_ad_lead ? '72h Meta Ad free reply window' : 'Free 24h reply window';
+        windowStatus.innerHTML = `<span class="window-open">● ${winType} open (~${hrs}h left — ₹0)</span>`;
         replyInput.disabled = false;
         replyInput.placeholder = 'Type a manual WhatsApp reply...';
         sendBtn.disabled = false;
@@ -2526,6 +2637,9 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         appointment_preference: 'Appointment', appointment_booked_link_clicked: 'Booking Status',
       };
       const items = [
+        ['Lead Status', (chat.lead_tag || 'open').replace(/_/g, ' ').toUpperCase()],
+        ['Source', chat.is_ad_lead ? 'Meta Click-to-WhatsApp Ad (72h Free)' : 'Direct WhatsApp (24h Window)'],
+        ['Follow-Ups Sent', `${chat.drip_stage || 0} / ${chat.is_ad_lead ? 4 : 2}`],
         ['Workflow', chat.workflow_name],
         ['Name', chat.name],
         ['Phone', '+' + chat.phone],
@@ -2712,6 +2826,7 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
               <span class="badge badge-wf">${st.leads} Leads</span>
               <span class="badge badge-done">${st.completed} Done</span>
               ${hasCal ? (w.reminder_enabled ? `<span class="badge badge-prog">⏰ ${w.reminder_minutes || 60}m Reminder</span>` : `<span class="badge badge-paused">Reminder OFF</span>`) : ''}
+              ${w.drip_enabled !== false ? `<span class="badge badge-done">💬 ₹0 Drip Follow-Up ON</span>` : `<span class="badge badge-cold">Drip OFF</span>`}
             </div>
 
             <div style="font-size:12px;color:var(--muted);">
@@ -2762,6 +2877,10 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         is_default: false,
         reminder_enabled: false,
         reminder_minutes: 60,
+        drip_enabled: true,
+        drip_quiet_start: 9,
+        drip_quiet_end: 20,
+        drip_steps: getDefaultClientDripSteps(),
         keywords: ['flow_' + String(ts).slice(-3)],
         ad_ids: [],
         steps: [
@@ -2819,6 +2938,14 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       document.getElementById('wfAdIdsInput').value = (editingWorkflow.ad_ids || []).join(', ');
       document.getElementById('wfReminderEnabled').checked = !!editingWorkflow.reminder_enabled;
       document.getElementById('wfReminderMins').value = editingWorkflow.reminder_minutes || 60;
+      if (!Array.isArray(editingWorkflow.drip_steps) || !editingWorkflow.drip_steps.length) {
+        editingWorkflow.drip_steps = getDefaultClientDripSteps();
+      }
+      document.getElementById('wfDripEnabled').checked = editingWorkflow.drip_enabled !== false;
+      document.getElementById('wfDripQuietStart').value = editingWorkflow.drip_quiet_start ?? 9;
+      document.getElementById('wfDripQuietEnd').value = editingWorkflow.drip_quiet_end ?? 20;
+      document.getElementById('wfDripConfigBox').style.display = 'none';
+      renderDripStepsEditor();
       document.getElementById('advAdBox').style.display = (editingWorkflow.ad_ids && editingWorkflow.ad_ids.length) ? 'block' : 'none';
       updateLiveTriggerLinkPreview();
       renderEditorSteps();
@@ -2868,6 +2995,65 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       const inp = document.getElementById('wfReminderMins');
       if (inp) inp.value = mins;
     };
+
+    window.toggleWfDripUI = function() {
+      if (!editingWorkflow) return;
+      editingWorkflow.drip_enabled = !!document.getElementById('wfDripEnabled')?.checked;
+    };
+
+    window.toggleDripEditorPanel = function() {
+      const box = document.getElementById('wfDripConfigBox');
+      if (!box) return;
+      box.style.display = box.style.display === 'none' ? 'block' : 'none';
+      if (box.style.display === 'block') renderDripStepsEditor();
+    };
+
+    window.updateDripHoursUI = function() {
+      if (!editingWorkflow) return;
+      editingWorkflow.drip_quiet_start = Math.max(0, Math.min(23, parseInt(document.getElementById('wfDripQuietStart')?.value || '9', 10) || 9));
+      editingWorkflow.drip_quiet_end = Math.max(1, Math.min(24, parseInt(document.getElementById('wfDripQuietEnd')?.value || '20', 10) || 20));
+    };
+
+    window.updateDripStepField = function(idx, key, val) {
+      if (!editingWorkflow || !Array.isArray(editingWorkflow.drip_steps) || !editingWorkflow.drip_steps[idx]) return;
+      if (key === 'delay_hours') {
+        const hrs = Math.max(1, Math.min(70, parseFloat(val) || 4));
+        editingWorkflow.drip_steps[idx].delay_hours = hrs;
+        editingWorkflow.drip_steps[idx].ad_72h_only = hrs > 23;
+      } else {
+        editingWorkflow.drip_steps[idx][key] = val;
+      }
+    };
+
+    function renderDripStepsEditor() {
+      const wrap = document.getElementById('wfDripStepsEditorList');
+      if (!wrap || !editingWorkflow) return;
+      const dSteps = editingWorkflow.drip_steps || getDefaultClientDripSteps();
+      wrap.innerHTML = dSteps.map((ds, idx) => {
+        const btns = (ds.buttons || []).map(b => `<span class="msg-opt-chip">${esc(b.title)}</span>`).join(' ');
+        const winBadge = (ds.delay_hours > 23 || ds.ad_72h_only)
+          ? '<span class="badge badge-call">72h Ad Leads Only (₹0)</span>'
+          : '<span class="badge badge-done">All Leads &lt;24h (₹0)</span>';
+        return `
+          <div style="background:#fff;border:1px solid var(--border);border-radius:9px;padding:10px 12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <strong style="font-size:12.5px;color:var(--text);">Touch #${idx + 1}</strong>
+                ${winBadge}
+              </div>
+              <div style="display:flex;align-items:center;gap:5px;font-size:12px;">
+                <span style="color:var(--muted);">Send after:</span>
+                <input type="number" class="field-input" min="1" max="70" value="${esc(ds.delay_hours)}" style="width:62px;padding:3px 6px;background:#fff;text-align:center;" onchange="updateDripStepField(${idx}, 'delay_hours', this.value); renderDripStepsEditor();" />
+                <span style="color:var(--muted);">hrs idle</span>
+              </div>
+            </div>
+            <textarea class="field-textarea" style="min-height:66px;font-size:12.5px;" oninput="updateDripStepField(${idx}, 'message', this.value)">${esc(ds.message || '')}</textarea>
+            <div style="margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span style="font-size:11px;color:var(--muted);font-weight:600;">Quick Buttons:</span> ${btns}
+            </div>
+          </div>`;
+      }).join('');
+    }
 
     window.syncMetaAndPreview = function() {
       const nameVal = document.getElementById('wfNameInput').value.trim();
@@ -3410,6 +3596,9 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       const hasCal = (editingWorkflow.steps || []).some(s => s.type === 'calendar_slot');
       editingWorkflow.reminder_enabled = hasCal && !!document.getElementById('wfReminderEnabled')?.checked;
       editingWorkflow.reminder_minutes = Math.max(5, Math.min(10080, parseInt(document.getElementById('wfReminderMins')?.value || '60', 10) || 60));
+      editingWorkflow.drip_enabled = !!document.getElementById('wfDripEnabled')?.checked;
+      editingWorkflow.drip_quiet_start = Math.max(0, Math.min(23, parseInt(document.getElementById('wfDripQuietStart')?.value || '9', 10) || 9));
+      editingWorkflow.drip_quiet_end = Math.max(1, Math.min(24, parseInt(document.getElementById('wfDripQuietEnd')?.value || '20', 10) || 20));
 
       if (!editingWorkflow.name) {
         showToast('Flow Name is required');
@@ -3805,39 +3994,63 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       }
 
       const q = Array.isArray(json?.queue) ? json.queue : [];
-      if (!q.length) {
-        boxEl.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:10px 12px;border:1px dashed var(--border);border-radius:10px;">No booked calendar slots recorded yet. Once a customer picks a date &amp; time in WhatsApp chat, their scheduled reminder appears here.</div>`;
-        return;
-      }
+      const dq = Array.isArray(json?.drip_queue) ? json.drip_queue : [];
 
       const statusBadge = (s) => {
-        if (s === 'sent') return `<span class="badge badge-done">Sent</span>`;
+        if (s === 'sent' || s === 'completed_touches') return `<span class="badge badge-done">${s === 'sent' ? 'Sent' : 'All Sent'}</span>`;
         if (s === 'due_now') return `<span class="badge badge-prog">Due Now</span>`;
         if (s === 'scheduled') return `<span class="badge badge-prog">Scheduled</span>`;
+        if (s === 'quiet_hours') return `<span class="badge badge-call">Quiet Hours (9–20 IST)</span>`;
+        if (s === 'cold_expired') return `<span class="badge badge-cold">Auto-Tagged Cold</span>`;
         if (s === 'failed') return `<span class="badge" style="background:#fee2e2;color:#b91c1c;">Failed</span>`;
-        if (s === 'skipped_off') return `<span class="badge badge-paused">Reminder OFF</span>`;
+        if (s === 'skipped_off' || s === 'limit_paused') return `<span class="badge badge-paused">Paused / OFF</span>`;
         return `<span class="badge badge-paused">Missed &gt;2h</span>`;
       };
 
-      boxEl.innerHTML = `
-        <div style="font-size:12px;font-weight:700;margin-bottom:6px;">Scheduled Booking Reminders (${q.length})</div>
-        <div style="display:flex;flex-direction:column;gap:8px;max-height:280px;overflow-y:auto;">
-          ${q.map(item => `
-            <div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:#fff;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
-              <div style="min-width:200px;flex:1;">
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <strong style="font-size:13px;">${esc(item.name)}</strong>
-                  <span style="font-size:11.5px;color:var(--muted);">+${esc(item.phone)}</span>
-                  ${statusBadge(item.status)}
+      const bookingHtml = !q.length
+        ? `<div style="font-size:12px;color:var(--muted);padding:10px 12px;border:1px dashed var(--border);border-radius:10px;margin-bottom:12px;">No booked calendar slots recorded yet. Once a customer picks a date &amp; time in WhatsApp chat, their scheduled reminder appears here.</div>`
+        : `
+          <div style="font-size:12px;font-weight:700;margin-bottom:6px;">Scheduled Booking Reminders (${q.length})</div>
+          <div style="display:flex;flex-direction:column;gap:8px;max-height:240px;overflow-y:auto;margin-bottom:14px;">
+            ${q.map(item => `
+              <div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:#fff;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+                <div style="min-width:200px;flex:1;">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <strong style="font-size:13px;">${esc(item.name)}</strong>
+                    <span style="font-size:11.5px;color:var(--muted);">+${esc(item.phone)}</span>
+                    ${statusBadge(item.status)}
+                  </div>
+                  <div style="font-size:12px;margin-top:4px;color:var(--text);">Slot: <strong>${esc(item.slot_label)}</strong> &nbsp;•&nbsp; Mode: ${esc(item.window_mode)}</div>
+                  <div style="font-size:11.5px;margin-top:2px;color:${item.status === 'failed' ? '#b91c1c' : 'var(--muted)'};">${esc(item.reason || '')}</div>
                 </div>
-                <div style="font-size:12px;margin-top:4px;color:var(--text);">Slot: <strong>${esc(item.slot_label)}</strong> &nbsp;•&nbsp; Mode: ${esc(item.window_mode)}</div>
-                <div style="font-size:11.5px;margin-top:2px;color:${item.status === 'failed' ? '#b91c1c' : 'var(--muted)'};">${esc(item.reason || '')}</div>
+                ${item.status !== 'sent' ? `<button type="button" class="btn-outline" style="padding:5px 10px;font-size:11.5px;" onclick="runRemindersNowUI('${esc(item.booking_id)}')">Send Now</button>` : ''}
               </div>
-              ${item.status !== 'sent' ? `<button type="button" class="btn-outline" style="padding:5px 10px;font-size:11.5px;" onclick="runRemindersNowUI('${esc(item.booking_id)}')">Send Now</button>` : ''}
-            </div>
-          `).join('')}
-        </div>
-      `;
+            `).join('')}
+          </div>`;
+
+      const dripHtml = !dq.length
+        ? `<div style="font-size:12px;color:var(--muted);padding:10px 12px;border:1px dashed var(--border);border-radius:10px;">No mid-flow drop-off leads waiting for follow-up right now. Leads who stop before booking automatically enter the ₹0 Free-Window Drip Queue here.</div>`
+        : `
+          <div style="font-size:12px;font-weight:700;margin-bottom:6px;">Drop-Off Follow-Up Drip Queue — ₹0 Free Window (${dq.length})</div>
+          <div style="display:flex;flex-direction:column;gap:8px;max-height:240px;overflow-y:auto;">
+            ${dq.map(item => `
+              <div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:#fff;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+                <div style="min-width:200px;flex:1;">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <strong style="font-size:13px;">${esc(item.name)}</strong>
+                    <span style="font-size:11.5px;color:var(--muted);">+${esc(item.phone)}</span>
+                    ${statusBadge(item.status)}
+                    <span class="badge badge-wf">Drip ${item.drip_stage}/${item.max_touches}</span>
+                  </div>
+                  <div style="font-size:12px;margin-top:4px;color:var(--text);">Paused at: <strong>${esc(item.current_step)}</strong> &nbsp;•&nbsp; ${esc(item.window_mode)}</div>
+                  <div style="font-size:11.5px;margin-top:2px;color:${item.status === 'failed' ? '#b91c1c' : 'var(--muted)'};">${esc(item.reason || '')}</div>
+                </div>
+                ${(item.status === 'scheduled' || item.status === 'due_now' || item.status === 'quiet_hours') ? `<button type="button" class="btn-outline" style="padding:5px 10px;font-size:11.5px;" onclick="runDripFollowUpNowUI('${esc(item.phone)}')">Send Follow-Up Now</button>` : ''}
+              </div>
+            `).join('')}
+          </div>`;
+
+      boxEl.innerHTML = bookingHtml + dripHtml;
     };
 
     window.loadRemindersStatus = async () => {
@@ -3848,30 +4061,33 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       } catch {}
     };
 
-    window.runRemindersNowUI = async (forceBookingId = '') => {
+    window.runRemindersNowUI = async (forceBookingId = '', forceDripPhone = '') => {
       const healthEl = document.getElementById('reminderEngineHealth');
-      if (healthEl) healthEl.textContent = forceBookingId ? 'Sending reminder now...' : 'Running due reminders check...';
+      if (healthEl) healthEl.textContent = (forceBookingId || forceDripPhone) ? 'Sending WhatsApp message now...' : 'Running due reminders & drop-off follow-ups check...';
       try {
         const res = await fetch('./dashboard?api=run_reminders', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ booking_id: forceBookingId || '' }),
+          body: JSON.stringify({ booking_id: forceBookingId || '', drip_phone: forceDripPhone || '' }),
         });
         const json = await res.json();
         if (json.ok) {
-          renderRemindersQueue(json);
+          await loadRemindersStatus();
+          fetchChats();
           if (json.sent > 0) {
-            showToast(`Sent ${json.sent} reminder(s)!`);
+            showToast(`Sent ${json.sent} message(s)!`);
           } else if (json.failed > 0) {
-            showToast('Reminder failed — check error in queue!');
+            showToast('Send failed — check status in queue!');
           } else {
-            showToast(`Checked ${json.checked || 0} bookings — none due right now.`);
+            showToast('Checked bookings & drop-off leads — none due right now.');
           }
         }
       } catch {
         showToast('Could not run reminder check.');
       }
     };
+
+    window.runDripFollowUpNowUI = (phone) => runRemindersNowUI('', phone);
 
     window.clearAllChatsUI = async () => {
       if (!confirm('Delete ALL stored customer chats and test bookings from the database? Your Chatbot Flows and Settings will NOT be deleted.')) {
