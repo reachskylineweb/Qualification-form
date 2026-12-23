@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="icon" type="image/png" id="pageFavicon" href="./dashboard?asset=logo" />
+  <link rel="icon" type="image/png" id="pageFavicon" href="../logo.png" />
   <title>ReachSkyline</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -442,7 +442,7 @@
 <body>
   <div class="login-wrap" id="loginScreen" style="display:none;">
     <form class="login-card" id="studioLoginForm" onsubmit="submitStudioLogin(event)">
-      <div class="login-logo-box"><img id="loginBrandLogo" src="./dashboard?asset=logo" alt="Logo" /></div>
+      <div class="login-logo-box"><img id="loginBrandLogo" src="../logo.png" alt="Logo" /></div>
       <h1 id="loginBrandTitle">ReachSkyline</h1>
       <p>Sign in to manage bookings, live WhatsApp chats &amp; automation flows.</p>
       <div class="err" id="loginErrorBox" style="display:none;"></div>
@@ -466,7 +466,7 @@
       </button>
       <div class="sb-brand">
         <div class="sb-brand-left">
-          <div class="sb-logo-pill"><img id="sidebarBrandLogo" src="./dashboard?asset=logo" alt="Logo" /></div>
+          <div class="sb-logo-pill"><img id="sidebarBrandLogo" src="../logo.png" alt="Logo" /></div>
           <div class="sb-hide">
             <div class="sb-title" id="sidebarBrandName">ReachSkyline</div>
             <div class="sb-live"><span class="sb-dot"></span> +91 79044 49342</div>
@@ -695,7 +695,7 @@
 
           <section class="main">
             <div class="empty-state" id="emptyState">
-              <div class="login-logo-box" style="width:48px;height:48px;border-radius:12px;margin-bottom:4px;"><img id="emptyInboxLogo" src="./dashboard?asset=logo" alt="Logo" style="height:28px;" /></div>
+              <div class="login-logo-box" style="width:48px;height:48px;border-radius:12px;margin-bottom:4px;"><img id="emptyInboxLogo" src="../logo.png" alt="Logo" style="height:28px;" /></div>
               <h2 style="color:var(--text);font-size:17px;">Select a Conversation</h2>
               <p style="max-width:340px;font-size:13px;">Choose any customer on the left to inspect their WhatsApp bot answers, pause automation, or send a manual reply.</p>
             </div>
@@ -922,7 +922,7 @@
 
               <div class="wa-phone-mock">
                 <div class="wa-phone-head">
-                  <img id="previewPhoneLogo" src="./dashboard?asset=logo" alt="Logo" />
+                  <img id="previewPhoneLogo" src="../logo.png" alt="Logo" />
                   <div>
                     <div style="font-size:13px;font-weight:700;color:#fff;" id="previewPhoneBrand">Reach Skyline</div>
                     <div style="font-size:10.5px;color:#a7f3d0;">WhatsApp Live Simulator</div>
@@ -955,7 +955,7 @@
 
               <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--bg);margin-bottom:14px;">
                 <div style="width:58px;height:58px;border-radius:12px;border:1px solid var(--border);background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;">
-                  <img id="adminLogoPreview" src="./dashboard?asset=logo" alt="Logo Preview" style="max-width:48px;max-height:48px;object-fit:contain;" />
+                  <img id="adminLogoPreview" src="../logo.png" alt="Logo Preview" style="max-width:48px;max-height:48px;object-fit:contain;" />
                 </div>
                 <div style="flex:1;min-width:220px;">
                   <label class="field-label">Upload Brand Logo (PNG / JPG / SVG, max 2MB)</label>
@@ -1282,6 +1282,20 @@
   <div class="toast" id="toastEl"></div>
 
   <script>
+    const APP_ROOT_PATH = window.location.pathname
+      .replace(/\/(dashboard|studio|inbox)(\/index\.html)?\/?$/i, '')
+      .replace(/\/$/, '');
+    const API_URL = (APP_ROOT_PATH || '') + '/wa-inbox.php';
+    function resolveBrandLogoUrl(u) {
+      if (!u) return (APP_ROOT_PATH || '..') + '/logo.png';
+      if (/^(https?:|data:|\/)/i.test(u)) return u;
+      if (u.includes('asset=logo')) {
+        const q = u.split('?')[1] || 'asset=logo';
+        return API_URL + '?' + q;
+      }
+      return (APP_ROOT_PATH || '..') + '/' + u.replace(/^\.\//, '');
+    }
+
     let allChats = [];
     let usageData = { month: '', limit: 1000, service_used: 0, ad_free_used: 0, template_used: 0 };
     let totalLeadsCount = 0;
@@ -1800,7 +1814,7 @@
     async function fetchSingleChat(phoneKey, forceScroll = false) {
       if (!phoneKey) return;
       try {
-        const res = await fetch(`./dashboard?api=chat&phone=${encodeURIComponent(phoneKey)}`, { cache: 'no-store' });
+        const res = await fetch(`${API_URL}?api=chat&phone=${encodeURIComponent(phoneKey)}`, { cache: 'no-store' });
         if (res.status === 401) { showLoginScreen(); return; }
         const json = await res.json();
         if (json.ok && json.chat && activePhoneKey === phoneKey) {
@@ -1828,7 +1842,7 @@
     toggleBotBtn.addEventListener('click', async () => {
       if (!activeChatDetail) return;
       const nextPaused = !activeChatDetail.bot_paused;
-      const res = await fetch('./dashboard?api=toggle_bot', {
+      const res = await fetch(API_URL + '?api=toggle_bot', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone_key: activePhoneKey, paused: nextPaused }),
       });
@@ -1849,7 +1863,7 @@
       sendBtn.disabled = true;
       sendStatus.textContent = '';
       try {
-        const res = await fetch('./dashboard?api=send', {
+        const res = await fetch(API_URL + '?api=send', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ phone_key: activePhoneKey, text }),
         });
@@ -1876,7 +1890,7 @@
 
     async function fetchChats() {
       try {
-        const res = await fetch('./dashboard?api=chats', { cache: 'no-store' });
+        const res = await fetch(API_URL + '?api=chats', { cache: 'no-store' });
         if (res.status === 401) { showLoginScreen(); return; }
         const json = await res.json();
         if (json.ok) {
@@ -1892,7 +1906,7 @@
     // ==================== WORKFLOWS & GOOGLE-FORMS FLOW BUILDER ====================
     async function fetchWorkflows() {
       try {
-        const res = await fetch('./dashboard?api=workflows', { cache: 'no-store' });
+        const res = await fetch(API_URL + '?api=workflows', { cache: 'no-store' });
         const json = await res.json();
         if (json.ok) {
           allWorkflows = json.workflows || [];
@@ -2928,7 +2942,7 @@
         }
       }
 
-      const res = await fetch('./dashboard?api=save_workflow', {
+      const res = await fetch(API_URL + '?api=save_workflow', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ workflow: editingWorkflow }),
       });
@@ -2945,7 +2959,7 @@
     };
 
     window.toggleWfEnabled = async (id, enabled) => {
-      const res = await fetch('./dashboard?api=toggle_workflow', {
+      const res = await fetch(API_URL + '?api=toggle_workflow', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, mode: 'enabled', enabled }),
       });
@@ -2954,7 +2968,7 @@
     };
 
     window.setDefaultWf = async (id) => {
-      const res = await fetch('./dashboard?api=toggle_workflow', {
+      const res = await fetch(API_URL + '?api=toggle_workflow', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, mode: 'set_default' }),
       });
@@ -2963,7 +2977,7 @@
     };
 
     window.duplicateWf = async (id) => {
-      const res = await fetch('./dashboard?api=duplicate_workflow', {
+      const res = await fetch(API_URL + '?api=duplicate_workflow', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id }),
       });
@@ -2973,7 +2987,7 @@
 
     window.deleteWf = async (id) => {
       if (!confirm('Delete this workflow? Existing chat logs will remain safe.')) return;
-      const res = await fetch('./dashboard?api=delete_workflow', {
+      const res = await fetch(API_URL + '?api=delete_workflow', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id }),
       });
@@ -2986,7 +3000,7 @@
       const statusEl = document.getElementById('ibStatusMsg');
       statusEl.textContent = 'Checking live WhatsApp settings...';
       try {
-        const res = await fetch('./dashboard?api=get_ice_breakers');
+        const res = await fetch(API_URL + '?api=get_ice_breakers');
         const json = await res.json();
         const cfg = json.data?.conversational_automation;
         if (cfg) {
@@ -3009,7 +3023,7 @@
       statusEl.textContent = 'Saving to Meta WhatsApp Cloud API...';
       const prompts = [1, 2, 3, 4].map(i => document.getElementById(`ibPrompt${i}`).value.trim()).filter(Boolean);
       const enable_welcome = document.getElementById('ibWelcomeCheck').checked;
-      const res = await fetch('./dashboard?api=set_ice_breakers', {
+      const res = await fetch(API_URL + '?api=set_ice_breakers', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompts, enable_welcome }),
       });
@@ -3024,7 +3038,7 @@
 
     window.loadAlertSettings = async () => {
       try {
-        const res = await fetch('./dashboard?api=alert_settings', { cache: 'no-store' });
+        const res = await fetch(API_URL + '?api=alert_settings', { cache: 'no-store' });
         const json = await res.json();
         if (json.ok && json.settings) {
           document.getElementById('alertAdminPhone').value = json.settings.admin_phone || '';
@@ -3047,7 +3061,7 @@
       fd.append('smtp_user', document.getElementById('smtpUserInput').value.trim());
       const sp = document.getElementById('smtpPassInput').value;
       if (sp) fd.append('smtp_pass', sp);
-      await fetch('./dashboard?api=save_branding', { method: 'POST', body: fd });
+      await fetch(API_URL + '?api=save_branding', { method: 'POST', body: fd });
 
       const payload = {
         admin_phone: document.getElementById('alertAdminPhone').value.trim(),
@@ -3055,7 +3069,7 @@
         notify_on_booking: document.getElementById('alertBookingCheck').checked,
         pause_at_limit: document.getElementById('alertPauseCheck').checked,
       };
-      const res = await fetch('./dashboard?api=save_alert_settings', {
+      const res = await fetch(API_URL + '?api=save_alert_settings', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
@@ -3082,7 +3096,7 @@
       fd.append('smtp_user', document.getElementById('smtpUserInput').value.trim());
       const sp = document.getElementById('smtpPassInput').value;
       if (sp) fd.append('smtp_pass', sp);
-      await fetch('./dashboard?api=save_branding', { method: 'POST', body: fd });
+      await fetch(API_URL + '?api=save_branding', { method: 'POST', body: fd });
 
       const payload = {
         admin_phone: document.getElementById('alertAdminPhone').value.trim(),
@@ -3090,7 +3104,7 @@
         notify_on_booking: document.getElementById('alertBookingCheck').checked,
         pause_at_limit: document.getElementById('alertPauseCheck').checked,
       };
-      const res = await fetch('./dashboard?api=test_alert', {
+      const res = await fetch(API_URL + '?api=test_alert', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
@@ -3101,7 +3115,7 @@
 
     window.loadAdminSettings = async () => {
       try {
-        const res = await fetch('./dashboard?api=admin_settings', { cache: 'no-store' });
+        const res = await fetch(API_URL + '?api=admin_settings', { cache: 'no-store' });
         const json = await res.json();
         if (json.ok && json.brand) {
           brandConfig = { ...brandConfig, ...json.brand };
@@ -3130,9 +3144,9 @@
             document.getElementById('smtpAdvBox').style.display = 'block';
           }
           if (json.logo_url) {
-            document.getElementById('adminLogoPreview').src = json.logo_url;
+            document.getElementById('adminLogoPreview').src = resolveBrandLogoUrl(json.logo_url);
             const prevLogo = document.getElementById('previewPhoneLogo');
-            if (prevLogo) prevLogo.src = json.logo_url;
+            if (prevLogo) prevLogo.src = resolveBrandLogoUrl(json.logo_url);
           }
         }
       } catch {}
@@ -3140,7 +3154,7 @@
 
     window.copyAppsScriptCodeUI = async () => {
       try {
-        const res = await fetch('./dashboard?api=apps_script_code', { cache: 'no-store' });
+        const res = await fetch(API_URL + '?api=apps_script_code', { cache: 'no-store' });
         const json = await res.json();
         if (json.ok && json.code) {
           await navigator.clipboard.writeText(json.code);
@@ -3161,7 +3175,7 @@
       statusEl.style.color = 'var(--muted)';
       statusEl.textContent = 'Saving & testing Google Sheet, Calendar, Meet & Email connection...';
       try {
-        const res = await fetch('./dashboard?api=test_google_script', {
+        const res = await fetch(API_URL + '?api=test_google_script', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ google_script_url: urlVal, google_sheet_id: sheetVal, calendar_email: calVal }),
@@ -3193,7 +3207,7 @@
         statusEl.textContent = 'Syncing all stored WhatsApp Chat Inbox leads (including missed/yesterday leads) to Google Sheet...';
       }
       try {
-        const res = await fetch('./dashboard?api=sync_all_chats_to_sheet', {
+        const res = await fetch(API_URL + '?api=sync_all_chats_to_sheet', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ google_script_url: urlVal, google_sheet_id: sheetVal }),
@@ -3230,7 +3244,7 @@
       if (fileInp && fileInp.files && fileInp.files[0]) {
         fd.append('logo', fileInp.files[0]);
       }
-      const res = await fetch('./dashboard?api=save_branding', { method: 'POST', body: fd });
+      const res = await fetch(API_URL + '?api=save_branding', { method: 'POST', body: fd });
       const json = await res.json();
       if (json.ok) {
         if (fileInp) fileInp.value = '';
@@ -3240,12 +3254,12 @@
         const prevBrandEl = document.getElementById('previewPhoneBrand');
         if (prevBrandEl) prevBrandEl.textContent = json.brand.business_name || json.brand.app_name;
         if (json.logo_url) {
-          document.getElementById('sidebarBrandLogo').src = json.logo_url;
-          document.getElementById('adminLogoPreview').src = json.logo_url;
+          document.getElementById('sidebarBrandLogo').src = resolveBrandLogoUrl(json.logo_url);
+          document.getElementById('adminLogoPreview').src = resolveBrandLogoUrl(json.logo_url);
           const prevLogo = document.getElementById('previewPhoneLogo');
-          if (prevLogo) prevLogo.src = json.logo_url;
+          if (prevLogo) prevLogo.src = resolveBrandLogoUrl(json.logo_url);
           const emptyLogo = document.getElementById('emptyInboxLogo');
-          if (emptyLogo) emptyLogo.src = json.logo_url;
+          if (emptyLogo) emptyLogo.src = resolveBrandLogoUrl(json.logo_url);
         }
         if (editingWorkflow) renderWaPhonePreview();
         statusEl.textContent = 'Branding, logo & social links updated across dashboard, bot & emails!';
@@ -3261,11 +3275,11 @@
       fd.append('sender_name', document.getElementById('brandSenderName').value.trim());
       fd.append('sender_email', document.getElementById('brandSenderEmail').value.trim());
       fd.append('reset_logo', '1');
-      const res = await fetch('./dashboard?api=save_branding', { method: 'POST', body: fd });
+      const res = await fetch(API_URL + '?api=save_branding', { method: 'POST', body: fd });
       const json = await res.json();
       if (json.ok && json.logo_url) {
-        document.getElementById('sidebarBrandLogo').src = json.logo_url;
-        document.getElementById('adminLogoPreview').src = json.logo_url;
+        document.getElementById('sidebarBrandLogo').src = resolveBrandLogoUrl(json.logo_url);
+        document.getElementById('adminLogoPreview').src = resolveBrandLogoUrl(json.logo_url);
         showToast('Logo reset to default!');
       }
     };
@@ -3279,7 +3293,7 @@
         new_password: document.getElementById('pwdNewInput').value,
         confirm_password: document.getElementById('pwdConfirmInput').value,
       };
-      const res = await fetch('./dashboard?api=change_password', {
+      const res = await fetch(API_URL + '?api=change_password', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
@@ -3370,7 +3384,7 @@
 
     window.loadRemindersStatus = async () => {
       try {
-        const res = await fetch('./dashboard?api=reminders_status', { cache: 'no-store' });
+        const res = await fetch(API_URL + '?api=reminders_status', { cache: 'no-store' });
         const json = await res.json();
         if (json.ok) renderRemindersQueue(json);
       } catch {}
@@ -3380,7 +3394,7 @@
       const healthEl = document.getElementById('reminderEngineHealth');
       if (healthEl) healthEl.textContent = (forceBookingId || forceDripPhone) ? 'Sending WhatsApp message now...' : 'Running due reminders & drop-off follow-ups check...';
       try {
-        const res = await fetch('./dashboard?api=run_reminders', {
+        const res = await fetch(API_URL + '?api=run_reminders', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ booking_id: forceBookingId || '', drip_phone: forceDripPhone || '' }),
@@ -3412,7 +3426,7 @@
       const resetUsage = !!document.getElementById('clearUsageCheck')?.checked;
       if (statusEl) { statusEl.style.color = 'var(--muted)'; statusEl.textContent = 'Clearing stored chats & bookings...'; }
       try {
-        const res = await fetch('./dashboard?api=clear_all_chats', {
+        const res = await fetch(API_URL + '?api=clear_all_chats', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ reset_usage: resetUsage }),
@@ -3486,8 +3500,9 @@
         ['pageFavicon', 'loginBrandLogo', 'sidebarBrandLogo', 'emptyInboxLogo', 'previewPhoneLogo', 'adminLogoPreview'].forEach(id => {
           const el = document.getElementById(id);
           if (!el) return;
-          if (el.tagName === 'LINK') el.href = logoUrl;
-          else el.src = logoUrl;
+          const rLogo = resolveBrandLogoUrl(logoUrl);
+          if (el.tagName === 'LINK') el.href = rLogo;
+          else el.src = rLogo;
         });
       }
       if (ch) {
@@ -3544,7 +3559,7 @@
       btn.disabled = true;
       btn.textContent = 'Signing in...';
       try {
-        const res = await fetch('./dashboard?api=login', {
+        const res = await fetch(API_URL + '?api=login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ password: pwd }),
@@ -3568,13 +3583,13 @@
 
     window.logoutStudio = async (e) => {
       if (e) e.preventDefault();
-      try { await fetch('./dashboard?api=logout', { method: 'POST' }); } catch {}
+      try { await fetch(API_URL + '?api=logout', { method: 'POST' }); } catch {}
       showLoginScreen();
     };
 
     async function initStudioBootstrap() {
       try {
-        const res = await fetch('./dashboard?api=bootstrap', { cache: 'no-store' });
+        const res = await fetch(API_URL + '?api=bootstrap', { cache: 'no-store' });
         const json = await res.json();
         applyBootstrapBrand(json.brand, json.logo_url, json.channel);
         if (json.authenticated) {

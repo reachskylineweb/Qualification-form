@@ -18,7 +18,7 @@ if ($trimmed === '/pricing' || $uriPath === '/pricing.html' || $uriPath === '/pr
 }
 
 if ($method === 'GET') {
-    if (($uriPath === '/wa-inbox.php' || $uriPath === '/dashboard.html') && !preg_match('/(^|&)(api|asset|logout)=/i', $query)) {
+    if (($uriPath === '/wa-inbox.php' || $uriPath === '/dashboard/index.html') && !preg_match('/(^|&)(api|asset|logout)=/i', $query)) {
         header('Location: /dashboard' . ($query !== '' ? ('?' . $query) : ''), true, 302);
         exit;
     }
@@ -26,6 +26,12 @@ if ($method === 'GET') {
         header('Location: /' . ($query !== '' ? ('?' . $query) : ''), true, 302);
         exit;
     }
+}
+
+if ($uriPath === '/wa-inbox.php') {
+    chdir($pubDir);
+    require $pubDir . '/wa-inbox.php';
+    return true;
 }
 
 if (in_array($trimmed, ['/dashboard', '/studio', '/inbox'], true)) {
@@ -36,7 +42,7 @@ if (in_array($trimmed, ['/dashboard', '/studio', '/inbox'], true)) {
     }
     header('Content-Type: text/html; charset=UTF-8');
     header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
-    readfile($pubDir . '/dashboard.html');
+    readfile($pubDir . '/dashboard/index.html');
     return true;
 }
 if ($trimmed === '/webhook') {

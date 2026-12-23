@@ -1025,6 +1025,6 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     curl_close($ch);
     return ['code' => $httpCode, 'body' => $response];
 }
-header('Location: ./dashboard', true, 302);
+header('Location: ./dashboard/', true, 302);
 exit;
 ?>
