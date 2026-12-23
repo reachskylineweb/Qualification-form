@@ -1761,25 +1761,34 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
                       <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#065f46;cursor:pointer;">
                         <input type="checkbox" id="wfDripEnabled" checked onchange="toggleWfDripUI()" />
-                        <span>Auto Follow-Up Drop-Off Leads (₹0 Free Window — 4h / 20h / 48h / 68h)</span>
+                        <span>Auto Follow-Up Drop-Off Leads (₹0 Free Window)</span>
                       </label>
                       <button type="button" class="btn-outline" style="padding:4px 10px;font-size:11.5px;background:#fff;" onclick="toggleDripEditorPanel()">
-                        Customize 4 Follow-Ups &amp; Hours ▾
+                        Customize Timings &amp; Add Follow-Ups ▾
                       </button>
                     </div>
                     <div style="font-size:11.5px;color:#047857;margin-top:4px;">
-                      Direct chats get 2 touches (&lt;24h) • Meta Ad leads get 4 touches (&lt;72h) • 1-tap jump straight to Calendar Slot • ₹0 Meta template fees.
+                      Set timings in <strong>minutes</strong> (for quick testing / fast nudges) or <strong>hours</strong> (up to 71h) • Add or remove touches freely • ₹0 Meta template fees.
                     </div>
                     <div id="wfDripConfigBox" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid #a7f3d0;">
-                      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:12px;color:#064e3b;">
-                        <strong>Daytime Send Window (IST):</strong>
-                        <span>From</span>
-                        <input type="number" id="wfDripQuietStart" class="field-input" min="0" max="23" value="9" style="width:64px;padding:4px 7px;background:#fff;text-align:center;" onchange="updateDripHoursUI()" />
-                        <span>:00 hrs to</span>
-                        <input type="number" id="wfDripQuietEnd" class="field-input" min="1" max="24" value="20" style="width:64px;padding:4px 7px;background:#fff;text-align:center;" onchange="updateDripHoursUI()" />
-                        <span>:00 hrs (e.g. 9 to 20 = 9 AM – 8 PM IST)</span>
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                        <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12px;color:#064e3b;">
+                          <strong>Daytime Window (IST):</strong>
+                          <input type="number" id="wfDripQuietStart" class="field-input" min="0" max="23" value="9" style="width:58px;padding:4px 6px;background:#fff;text-align:center;" onchange="updateDripHoursUI()" />
+                          <span>:00 to</span>
+                          <input type="number" id="wfDripQuietEnd" class="field-input" min="1" max="24" value="20" style="width:58px;padding:4px 6px;background:#fff;text-align:center;" onchange="updateDripHoursUI()" />
+                          <span>:00</span>
+                        </div>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                          <button type="button" class="var-chip" style="background:#fff;border-color:#059669;color:#059669;" onclick="applyDripTimingPreset('test')">⚡ 2-Min Test Mode (1m / 3m / 5m / 7m)</button>
+                          <button type="button" class="var-chip" style="background:#fff;" onclick="applyDripTimingPreset('prod')">↺ Production (4h / 20h / 48h / 68h)</button>
+                        </div>
                       </div>
                       <div id="wfDripStepsEditorList" style="display:flex;flex-direction:column;gap:8px;"></div>
+                      <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+                        <button type="button" class="btn-outline" style="padding:6px 12px;font-size:12px;background:#fff;" onclick="addDripTouchUI()">+ Add Another Follow-Up Message</button>
+                        <span style="font-size:11px;color:#047857;">Tip: Keep 3–5 spaced touches in production so customers don't report spam.</span>
+                      </div>
                     </div>
                   </div>
 
@@ -2293,22 +2302,22 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     function getDefaultClientDripSteps() {
       return [
         {
-          id: 'drip_1', title: 'Follow-Up 1 — Quick Intro & Call Agenda (4h)', delay_hours: 4, ad_72h_only: false,
+          id: 'drip_1', title: 'Follow-Up 1 — Quick Intro & Call Agenda', delay_minutes: 240, delay_hours: 4, delay_unit: 'hrs', ad_72h_only: false,
           message: "Hi {first_name}! 👋 Quick intro from *{brand}*.\n\nWe help businesses build predictable qualified leads & conversions without wasting ad spend.\n\nOn a short *15–20 min 1-on-1 call* we cover:\n• Your current growth bottleneck\n• What's working vs. leaking\n• A clear next step (no hard sell)\n\nWould you like to pick a time slot right here in chat?",
           buttons: [{ id: 'drip_book', title: 'Book 1-on-1 Slot' }, { id: 'drip_question', title: 'Have a Question' }, { id: 'drip_optout', title: 'Not Interested' }],
         },
         {
-          id: 'drip_2', title: 'Follow-Up 2 — Direct 10-Sec Calendar Nudge (20h)', delay_hours: 20, ad_72h_only: false,
+          id: 'drip_2', title: 'Follow-Up 2 — Direct 10-Sec Calendar Nudge', delay_minutes: 1200, delay_hours: 20, delay_unit: 'hrs', ad_72h_only: false,
           message: "Hi {first_name}, just checking in before our 24h chat window closes! 🙂\n\nYou can pick a convenient *1-on-1 Google Meet slot* right inside this WhatsApp chat in 10 seconds.\n\nIf the timing isn't right, tap *Not Interested* and we'll close your enquiry cleanly so no one disturbs you.",
           buttons: [{ id: 'drip_book', title: 'Pick Call Slot' }, { id: 'drip_callme', title: 'Call Me Instead' }, { id: 'drip_optout', title: 'Not Interested' }],
         },
         {
-          id: 'drip_3', title: 'Follow-Up 3 — Social Proof & Roadmap (48h • 72h Ad Window)', delay_hours: 48, ad_72h_only: true,
+          id: 'drip_3', title: 'Follow-Up 3 — Social Proof & Roadmap', delay_minutes: 2880, delay_hours: 48, delay_unit: 'hrs', ad_72h_only: true,
           message: "Hi {first_name}, many business owners in *{industry}* reached out at a similar stage before streamlining their lead pipeline with *{brand}*.\n\nHappy to share a quick roadmap tailored to your business on a short 1-on-1 call — or tap *Close Enquiry* if this isn't a priority right now.",
           buttons: [{ id: 'drip_book', title: 'Book Slot Now' }, { id: 'drip_question', title: 'Ask a Question' }, { id: 'drip_optout', title: 'Close Enquiry' }],
         },
         {
-          id: 'drip_4', title: 'Follow-Up 4 — Polite Final Close (68h • 72h Ad Window)', delay_hours: 68, ad_72h_only: true,
+          id: 'drip_4', title: 'Follow-Up 4 — Polite Final Close', delay_minutes: 4080, delay_hours: 68, delay_unit: 'hrs', ad_72h_only: true,
           message: "Hi {first_name}, this will be our last automatic message here so we don't crowd your WhatsApp. 🙏\n\nIf you'd still like to explore how *{brand}* can help, tap *Book Call* below before this window closes — otherwise we'll close your file cleanly.\n\nWishing you great growth ahead!",
           buttons: [{ id: 'drip_book', title: 'Book Call' }, { id: 'drip_optout', title: 'Not Interested' }],
         },
@@ -2337,8 +2346,12 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       if (tag === 'completed') return '<span class="badge badge-done">✓ Completed</span>';
       if (tag === 'not_interested') return '<span class="badge badge-cold">✕ Not Interested</span>';
       if (tag === 'cold') return '<span class="badge badge-cold">❄ Cold (No Reply)</span>';
-      const maxD = c.is_ad_lead ? 4 : 2;
-      const dripNote = c.drip_stage > 0 ? ` • Drip ${c.drip_stage}/${maxD}` : '';
+      const wfObj = allWorkflows.find(w => w.id === c.workflow_id);
+      const wfDrips = wfObj?.drip_steps || [];
+      const maxD = wfDrips.length
+        ? (c.is_ad_lead ? wfDrips.length : wfDrips.filter(d => ((d.delay_minutes ?? (d.delay_hours * 60)) <= 1410)).length)
+        : (c.is_ad_lead ? 4 : 2);
+      const dripNote = c.drip_stage > 0 ? ` • Drip ${c.drip_stage}/${Math.max(c.drip_stage, maxD)}` : '';
       return `<span class="badge badge-prog">● Open${esc(dripNote)} (${esc(getReadableStepTitle(c.workflow_id, c.step))})</span>`;
     }
 
@@ -3014,15 +3027,107 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       editingWorkflow.drip_quiet_end = Math.max(1, Math.min(24, parseInt(document.getElementById('wfDripQuietEnd')?.value || '20', 10) || 20));
     };
 
+    function getDripStepMinutes(ds) {
+      if (ds.delay_minutes !== undefined && ds.delay_minutes !== null) {
+        return Math.max(1, Math.min(4260, parseInt(ds.delay_minutes, 10) || 60));
+      }
+      return Math.max(1, Math.min(4260, Math.round((parseFloat(ds.delay_hours) || 4) * 60)));
+    }
+
+    window.updateDripDelayUI = function(idx) {
+      if (!editingWorkflow || !Array.isArray(editingWorkflow.drip_steps) || !editingWorkflow.drip_steps[idx]) return;
+      const valEl = document.getElementById(`dripDelayVal_${idx}`);
+      const unitEl = document.getElementById(`dripDelayUnit_${idx}`);
+      const rawVal = Math.max(1, parseFloat(valEl?.value || '1') || 1);
+      const unit = unitEl?.value === 'mins' ? 'mins' : 'hrs';
+      const mins = Math.max(1, Math.min(4260, Math.round(unit === 'mins' ? rawVal : (rawVal * 60))));
+      editingWorkflow.drip_steps[idx].delay_minutes = mins;
+      editingWorkflow.drip_steps[idx].delay_hours = +(mins / 60).toFixed(2);
+      editingWorkflow.drip_steps[idx].delay_unit = unit;
+      editingWorkflow.drip_steps[idx].ad_72h_only = mins > 1410;
+      renderDripStepsEditor();
+    };
+
     window.updateDripStepField = function(idx, key, val) {
       if (!editingWorkflow || !Array.isArray(editingWorkflow.drip_steps) || !editingWorkflow.drip_steps[idx]) return;
-      if (key === 'delay_hours') {
-        const hrs = Math.max(1, Math.min(70, parseFloat(val) || 4));
-        editingWorkflow.drip_steps[idx].delay_hours = hrs;
-        editingWorkflow.drip_steps[idx].ad_72h_only = hrs > 23;
-      } else {
-        editingWorkflow.drip_steps[idx][key] = val;
+      editingWorkflow.drip_steps[idx][key] = val;
+    };
+
+    window.addDripTouchUI = function() {
+      if (!editingWorkflow) return;
+      if (!Array.isArray(editingWorkflow.drip_steps)) editingWorkflow.drip_steps = getDefaultClientDripSteps();
+      if (editingWorkflow.drip_steps.length >= 10) {
+        showToast('Maximum 10 follow-up messages per flow (to protect WhatsApp spam rating).');
+        return;
       }
+      const last = editingWorkflow.drip_steps[editingWorkflow.drip_steps.length - 1];
+      const lastMins = last ? getDripStepMinutes(last) : 60;
+      const useMins = (last?.delay_unit === 'mins' || lastMins < 60);
+      const nextMins = Math.min(4260, useMins ? (lastMins + 5) : (lastMins + 360));
+      const num = editingWorkflow.drip_steps.length + 1;
+      editingWorkflow.drip_steps.push({
+        id: 'drip_' + Date.now() + '_' + num,
+        title: 'Follow-Up #' + num,
+        delay_minutes: nextMins,
+        delay_hours: +(nextMins / 60).toFixed(2),
+        delay_unit: useMins ? 'mins' : 'hrs',
+        ad_72h_only: nextMins > 1410,
+        message: "Hi {first_name}! Checking in from *{brand}*. Tap *Book 1-on-1 Slot* below to pick a convenient time right inside WhatsApp, or tap *Not Interested* to close.",
+        buttons: [
+          { id: 'drip_book', title: 'Book 1-on-1 Slot' },
+          { id: 'drip_callme', title: 'Call Me Instead' },
+          { id: 'drip_optout', title: 'Not Interested' },
+        ],
+      });
+      renderDripStepsEditor();
+      showToast(`Added Follow-Up #${num}!`);
+    };
+
+    window.removeDripTouchUI = function(idx) {
+      if (!editingWorkflow || !Array.isArray(editingWorkflow.drip_steps)) return;
+      if (editingWorkflow.drip_steps.length <= 1) {
+        showToast('Keep at least 1 follow-up message (or uncheck Auto Follow-Up above to turn off).');
+        return;
+      }
+      editingWorkflow.drip_steps.splice(idx, 1);
+      renderDripStepsEditor();
+    };
+
+    window.applyDripTimingPreset = function(mode) {
+      if (!editingWorkflow) return;
+      if (!Array.isArray(editingWorkflow.drip_steps) || !editingWorkflow.drip_steps.length) {
+        editingWorkflow.drip_steps = getDefaultClientDripSteps();
+      }
+      const prodHours = [4, 20, 48, 68, 70, 71];
+      editingWorkflow.drip_steps.forEach((ds, idx) => {
+        if (mode === 'test') {
+          const m = (idx * 2) + 1; // 1m, 3m, 5m, 7m...
+          ds.delay_minutes = m;
+          ds.delay_hours = +(m / 60).toFixed(2);
+          ds.delay_unit = 'mins';
+          ds.ad_72h_only = false;
+        } else {
+          const h = prodHours[idx] || Math.min(71, 20 + (idx * 12));
+          ds.delay_minutes = h * 60;
+          ds.delay_hours = h;
+          ds.delay_unit = 'hrs';
+          ds.ad_72h_only = (h * 60) > 1410;
+        }
+      });
+      if (mode === 'test') {
+        editingWorkflow.drip_quiet_start = 0;
+        editingWorkflow.drip_quiet_end = 24;
+        document.getElementById('wfDripQuietStart').value = 0;
+        document.getElementById('wfDripQuietEnd').value = 24;
+        showToast('Live Test Mode set (1m / 3m / 5m... & 24h daytime)! Click Save & Publish Live to test.');
+      } else {
+        editingWorkflow.drip_quiet_start = 9;
+        editingWorkflow.drip_quiet_end = 20;
+        document.getElementById('wfDripQuietStart').value = 9;
+        document.getElementById('wfDripQuietEnd').value = 20;
+        showToast('Restored Production Schedule (4h / 20h / 48h / 68h, 9 AM–8 PM IST)!');
+      }
+      renderDripStepsEditor();
     };
 
     function renderDripStepsEditor() {
@@ -3030,8 +3135,11 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       if (!wrap || !editingWorkflow) return;
       const dSteps = editingWorkflow.drip_steps || getDefaultClientDripSteps();
       wrap.innerHTML = dSteps.map((ds, idx) => {
+        const mins = getDripStepMinutes(ds);
+        const unit = (ds.delay_unit === 'mins' || (ds.delay_unit !== 'hrs' && (mins < 60 || mins % 60 !== 0))) ? 'mins' : 'hrs';
+        const dispVal = unit === 'mins' ? mins : +(mins / 60).toFixed(2);
         const btns = (ds.buttons || []).map(b => `<span class="msg-opt-chip">${esc(b.title)}</span>`).join(' ');
-        const winBadge = (ds.delay_hours > 23 || ds.ad_72h_only)
+        const winBadge = (mins > 1410)
           ? '<span class="badge badge-call">72h Ad Leads Only (₹0)</span>'
           : '<span class="badge badge-done">All Leads &lt;24h (₹0)</span>';
         return `
@@ -3043,8 +3151,12 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
               </div>
               <div style="display:flex;align-items:center;gap:5px;font-size:12px;">
                 <span style="color:var(--muted);">Send after:</span>
-                <input type="number" class="field-input" min="1" max="70" value="${esc(ds.delay_hours)}" style="width:62px;padding:3px 6px;background:#fff;text-align:center;" onchange="updateDripStepField(${idx}, 'delay_hours', this.value); renderDripStepsEditor();" />
-                <span style="color:var(--muted);">hrs idle</span>
+                <input type="number" id="dripDelayVal_${idx}" class="field-input" min="1" max="${unit === 'mins' ? 4260 : 71}" value="${esc(dispVal)}" style="width:66px;padding:3px 6px;background:#fff;text-align:center;" onchange="updateDripDelayUI(${idx})" />
+                <select id="dripDelayUnit_${idx}" class="field-select" style="width:74px;padding:3px 6px;background:#fff;" onchange="updateDripDelayUI(${idx})">
+                  <option value="mins" ${unit === 'mins' ? 'selected' : ''}>mins</option>
+                  <option value="hrs" ${unit === 'hrs' ? 'selected' : ''}>hrs</option>
+                </select>
+                ${dSteps.length > 1 ? `<button type="button" class="btn-danger" style="padding:3px 7px;font-size:11px;" title="Remove Touch" onclick="removeDripTouchUI(${idx})">✕</button>` : ''}
               </div>
             </div>
             <textarea class="field-textarea" style="min-height:66px;font-size:12.5px;" oninput="updateDripStepField(${idx}, 'message', this.value)">${esc(ds.message || '')}</textarea>

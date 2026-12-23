@@ -455,7 +455,14 @@ if (!function_exists('processDueLeadFollowUps')) {
             $withinFreeWindow = ($withinAd72h || $within24h);
 
             $dripSteps = $wf['drip_steps'] ?? getDefaultDripSteps();
-            $maxTouches = $withinAd72h ? count($dripSteps) : min(2, count($dripSteps));
+            $eligibleSteps = [];
+            foreach ($dripSteps as $dsItem) {
+                $dm = isset($dsItem['delay_minutes']) ? (int)$dsItem['delay_minutes'] : (int)round(((float)($dsItem['delay_hours'] ?? 4)) * 60);
+                if ($withinAd72h || ($dm <= 1410 && empty($dsItem['ad_72h_only']))) {
+                    $eligibleSteps[] = $dsItem;
+                }
+            }
+            $maxTouches = count($eligibleSteps);
             $dripStage = max(0, (int)($s['drip_stage'] ?? 0));
             $phoneNumberId = !empty($s['phone_number_id']) ? $s['phone_number_id'] : WA_PHONE_NUMBER_ID;
             $windowLabel = $withinAd72h ? '72h Ad Free Window (₹0)' : ($within24h ? '24h Free Chat Window (₹0)' : 'Window Closed');
@@ -498,8 +505,8 @@ if (!function_exists('processDueLeadFollowUps')) {
                 continue;
             }
 
-            $nextTouch = $dripSteps[$dripStage] ?? null;
-            if (!$nextTouch || $dripStage >= $maxTouches || (!empty($nextTouch['ad_72h_only']) && !$withinAd72h)) {
+            $nextTouch = $eligibleSteps[$dripStage] ?? null;
+            if (!$nextTouch || $dripStage >= $maxTouches) {
                 $qItem['status'] = 'completed_touches';
                 $qItem['reason'] = "All {$dripStage}/{$maxTouches} free-window follow-ups sent";
                 $queue[] = $qItem;
@@ -513,9 +520,13 @@ if (!function_exists('processDueLeadFollowUps')) {
                 continue;
             }
 
-            $delaySecs = (int)round(((float)($nextTouch['delay_hours'] ?? 4)) * 3600);
+            $delayMins = isset($nextTouch['delay_minutes'])
+                ? max(1, (int)$nextTouch['delay_minutes'])
+                : max(1, (int)round(((float)($nextTouch['delay_hours'] ?? 4)) * 60));
+            $delaySecs = $delayMins * 60;
+            $minGapSecs = ($delaySecs <= 1800) ? 45 : min(3600, max(300, (int)round($delaySecs * 0.25)));
             $lastDripAt = (int)($s['last_drip_sent_at'] ?? 0);
-            $effectiveDueTs = max($lastUserAt + $delaySecs, $lastDripAt > 0 ? ($lastDripAt + 7200) : 0);
+            $effectiveDueTs = max($lastUserAt + $delaySecs, $lastDripAt > 0 ? ($lastDripAt + $minGapSecs) : 0);
             $qItem['trigger_at'] = (new DateTime('@' . $effectiveDueTs))->setTimezone($tzIst)->format('D, d M • h:i A') . ' IST';
 
             $qStart = (int)($wf['drip_quiet_start'] ?? 9);

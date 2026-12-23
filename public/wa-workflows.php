@@ -13,8 +13,10 @@ function getDefaultDripSteps() {
     return [
         [
             'id' => 'drip_1',
-            'title' => 'Follow-Up 1 — Quick Intro & Call Agenda (4h)',
+            'title' => 'Follow-Up 1 — Quick Intro & Call Agenda',
+            'delay_minutes' => 240,
             'delay_hours' => 4,
+            'delay_unit' => 'hrs',
             'ad_72h_only' => false,
             'message' => "Hi {first_name}! 👋 Quick intro from *{brand}*.\n\nWe help businesses build predictable qualified leads & conversions without wasting ad spend.\n\nOn a short *15–20 min 1-on-1 call* we cover:\n• Your current growth bottleneck\n• What's working vs. leaking\n• A clear next step (no hard sell)\n\nWould you like to pick a time slot right here in chat?",
             'buttons' => [
@@ -25,8 +27,10 @@ function getDefaultDripSteps() {
         ],
         [
             'id' => 'drip_2',
-            'title' => 'Follow-Up 2 — Direct 10-Sec Calendar Nudge (20h)',
+            'title' => 'Follow-Up 2 — Direct 10-Sec Calendar Nudge',
+            'delay_minutes' => 1200,
             'delay_hours' => 20,
+            'delay_unit' => 'hrs',
             'ad_72h_only' => false,
             'message' => "Hi {first_name}, just checking in before our 24h chat window closes! 🙂\n\nYou can pick a convenient *1-on-1 Google Meet slot* right inside this WhatsApp chat in 10 seconds.\n\nIf the timing isn't right, tap *Not Interested* and we'll close your enquiry cleanly so no one disturbs you.",
             'buttons' => [
@@ -37,8 +41,10 @@ function getDefaultDripSteps() {
         ],
         [
             'id' => 'drip_3',
-            'title' => 'Follow-Up 3 — Social Proof & Roadmap (48h • 72h Ad Window)',
+            'title' => 'Follow-Up 3 — Social Proof & Roadmap',
+            'delay_minutes' => 2880,
             'delay_hours' => 48,
+            'delay_unit' => 'hrs',
             'ad_72h_only' => true,
             'message' => "Hi {first_name}, many business owners in *{industry}* reached out at a similar stage before streamlining their lead pipeline with *{brand}*.\n\nHappy to share a quick roadmap tailored to your business on a short 1-on-1 call — or tap *Close Enquiry* if this isn't a priority right now.",
             'buttons' => [
@@ -49,8 +55,10 @@ function getDefaultDripSteps() {
         ],
         [
             'id' => 'drip_4',
-            'title' => 'Follow-Up 4 — Polite Final Close (68h • 72h Ad Window)',
+            'title' => 'Follow-Up 4 — Polite Final Close',
+            'delay_minutes' => 4080,
             'delay_hours' => 68,
+            'delay_unit' => 'hrs',
             'ad_72h_only' => true,
             'message' => "Hi {first_name}, this will be our last automatic message here so we don't crowd your WhatsApp. 🙏\n\nIf you'd still like to explore how *{brand}* can help, tap *Book Call* below before this window closes — otherwise we'll close your file cleanly.\n\nWishing you great growth ahead!",
             'buttons' => [
@@ -74,38 +82,60 @@ function normalizeWorkflowDripConfig($wf) {
     $wf['drip_quiet_end'] = ($qe >= 1 && $qe <= 24) ? $qe : 20;
 
     $defaults = getDefaultDripSteps();
+    $fallbackButtons = [
+        ['id' => 'drip_book',     'title' => 'Book 1-on-1 Slot'],
+        ['id' => 'drip_question', 'title' => 'Have a Question'],
+        ['id' => 'drip_optout',   'title' => 'Not Interested'],
+    ];
     if (empty($wf['drip_steps']) || !is_array($wf['drip_steps'])) {
         $wf['drip_steps'] = $defaults;
     } else {
         $normSteps = [];
-        foreach ($defaults as $idx => $defStep) {
-            $raw = $wf['drip_steps'][$idx] ?? $defStep;
-            $delay = isset($raw['delay_hours']) ? max(1, min(70, (float)$raw['delay_hours'])) : $defStep['delay_hours'];
-            $adOnly = ($delay > 23.0) ? true : !empty($raw['ad_72h_only']);
-            $btns = (!empty($raw['buttons']) && is_array($raw['buttons'])) ? array_slice($raw['buttons'], 0, 3) : $defStep['buttons'];
+        $rawList = array_slice(array_values($wf['drip_steps']), 0, 12);
+        foreach ($rawList as $idx => $raw) {
+            if (!is_array($raw)) continue;
+            $defStep = $defaults[$idx] ?? [
+                'id' => 'drip_' . ($idx + 1),
+                'title' => 'Follow-Up #' . ($idx + 1),
+                'delay_minutes' => min(4200, ($idx + 1) * 240),
+                'delay_unit' => 'hrs',
+                'message' => "Hi {first_name}! Checking in from *{brand}*. Would you like to pick a *1-on-1 Call Slot* right here in WhatsApp?",
+                'buttons' => $fallbackButtons,
+            ];
+
+            if (isset($raw['delay_minutes']) && is_numeric($raw['delay_minutes'])) {
+                $delayMins = max(1, min(4260, (int)round((float)$raw['delay_minutes'])));
+            } elseif (isset($raw['delay_hours']) && is_numeric($raw['delay_hours'])) {
+                $delayMins = max(1, min(4260, (int)round(((float)$raw['delay_hours']) * 60)));
+            } else {
+                $delayMins = (int)($defStep['delay_minutes'] ?? 240);
+            }
+
+            $unit = (($raw['delay_unit'] ?? '') === 'mins' || ($delayMins < 60 || ($delayMins % 60 !== 0))) ? 'mins' : 'hrs';
+            $adOnly = ($delayMins > 1410); // > 23.5h requires 72h Click-to-WhatsApp Ad window for ₹0 free send
+
+            $btns = (!empty($raw['buttons']) && is_array($raw['buttons'])) ? array_slice($raw['buttons'], 0, 3) : ($defStep['buttons'] ?? $fallbackButtons);
             $cleanBtns = [];
             foreach ($btns as $bIdx => $b) {
                 $bTitle = trim((string)($b['title'] ?? 'Option'));
-                if (function_exists('mb_substr')) {
-                    $bTitle = mb_substr($bTitle, 0, 20, 'UTF-8');
-                } else {
-                    $bTitle = substr($bTitle, 0, 20);
-                }
+                $bTitle = function_exists('mb_substr') ? mb_substr($bTitle, 0, 20, 'UTF-8') : substr($bTitle, 0, 20);
                 $cleanBtns[] = [
                     'id' => trim((string)($b['id'] ?? ('drip_btn_' . $bIdx))) ?: ('drip_btn_' . $bIdx),
                     'title' => $bTitle ?: 'Select',
                 ];
             }
             $normSteps[] = [
-                'id' => trim((string)($raw['id'] ?? $defStep['id'])) ?: $defStep['id'],
-                'title' => trim((string)($raw['title'] ?? $defStep['title'])) ?: $defStep['title'],
-                'delay_hours' => $delay,
+                'id' => trim((string)($raw['id'] ?? ('drip_' . ($idx + 1)))) ?: ('drip_' . ($idx + 1)),
+                'title' => trim((string)($raw['title'] ?? ('Follow-Up #' . ($idx + 1)))) ?: ('Follow-Up #' . ($idx + 1)),
+                'delay_minutes' => $delayMins,
+                'delay_hours' => round($delayMins / 60, 2),
+                'delay_unit' => $unit,
                 'ad_72h_only' => $adOnly,
                 'message' => trim((string)($raw['message'] ?? '')) !== '' ? (string)$raw['message'] : $defStep['message'],
-                'buttons' => !empty($cleanBtns) ? $cleanBtns : $defStep['buttons'],
+                'buttons' => !empty($cleanBtns) ? $cleanBtns : $fallbackButtons,
             ];
         }
-        $wf['drip_steps'] = $normSteps;
+        $wf['drip_steps'] = !empty($normSteps) ? $normSteps : $defaults;
     }
     return $wf;
 }
