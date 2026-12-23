@@ -446,6 +446,9 @@ if (isset($_GET['api'])) {
             'is_default' => $isDefault,
             'reminder_enabled' => $hasCalendarStep && !empty($wf['reminder_enabled']),
             'reminder_minutes' => max(5, min(10080, (int)($wf['reminder_minutes'] ?? 60))),
+            'reminder_message' => trim((string)($wf['reminder_message'] ?? '')),
+            'reminder_template_name' => trim((string)($wf['reminder_template_name'] ?? '')),
+            'reminder_template_lang' => trim((string)($wf['reminder_template_lang'] ?? '')),
             'drip_enabled' => !array_key_exists('drip_enabled', $wf) ? true : !empty($wf['drip_enabled']),
             'drip_quiet_start' => isset($wf['drip_quiet_start']) ? (int)$wf['drip_quiet_start'] : 9,
             'drip_quiet_end' => isset($wf['drip_quiet_end']) ? (int)$wf['drip_quiet_end'] : 20,
@@ -1752,8 +1755,30 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                         <button type="button" class="var-chip" onclick="setReminderPreset(60)">1h</button>
                         <button type="button" class="var-chip" onclick="setReminderPreset(120)">2h</button>
                         <button type="button" class="var-chip" onclick="setReminderPreset(1440)">1 day</button>
+                        <button type="button" class="btn-outline" style="padding:4px 9px;font-size:11.5px;background:#fff;" onclick="toggleReminderMsgPanel()">Customize Message ▾</button>
                       </div>
                       <span id="wfReminderOffHint" style="font-size:11.5px;color:var(--muted);">Add a Calendar Slot step to enable reminders</span>
+                    </div>
+                    <div id="wfReminderMsgBox" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
+                      <label class="field-label">Pre-Call WhatsApp Reminder Message (Sent inside open 24h / 72h free window)</label>
+                      <textarea id="wfReminderMsgInput" class="field-textarea" style="min-height:84px;font-size:12.5px;background:#fff;" placeholder="Type your custom meeting reminder..."></textarea>
+                      <div class="var-chips" style="margin-bottom:8px;">
+                        <button type="button" class="var-chip" onclick="insertReminderVar('{first_name}')">+ Name</button>
+                        <button type="button" class="var-chip" onclick="insertReminderVar('{brand}')">+ Brand</button>
+                        <button type="button" class="var-chip" onclick="insertReminderVar('{slot_date}')">+ Date</button>
+                        <button type="button" class="var-chip" onclick="insertReminderVar('{slot_time}')">+ Time</button>
+                        <button type="button" class="var-chip" onclick="insertReminderVar('{meet_link}')">+ Google Meet Link</button>
+                      </div>
+                      <div class="form-grid-2" style="margin-top:8px;">
+                        <div>
+                          <label class="field-label">Meta Utility Template Name (Used ONLY if slot is &gt;24h / &gt;72h later)</label>
+                          <input type="text" id="wfReminderTplName" class="field-input" style="background:#fff;font-size:12px;" placeholder="e.g. appointment_reminder" />
+                        </div>
+                        <div>
+                          <label class="field-label">Template Language Code</label>
+                          <input type="text" id="wfReminderTplLang" class="field-input" style="background:#fff;font-size:12px;" placeholder="e.g. en" />
+                        </div>
+                      </div>
                     </div>
                   </div>
 
@@ -2890,6 +2915,9 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         is_default: false,
         reminder_enabled: false,
         reminder_minutes: 60,
+        reminder_message: "⏰ *Meeting Reminder!*\n\nHi {first_name}, looking forward to our *{brand} 1-on-1 Meet*!\n\n📅 *Date:* {slot_date}\n🕐 *Time:* {slot_time}\n🎥 *Google Meet:* {meet_link}\n\nSee you soon on the meet! 🚀",
+        reminder_template_name: <?= json_encode(WA_REMINDER_TEMPLATE_NAME) ?>,
+        reminder_template_lang: <?= json_encode(WA_REMINDER_TEMPLATE_LANG) ?>,
         drip_enabled: true,
         drip_quiet_start: 9,
         drip_quiet_end: 20,
@@ -2951,6 +2979,11 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       document.getElementById('wfAdIdsInput').value = (editingWorkflow.ad_ids || []).join(', ');
       document.getElementById('wfReminderEnabled').checked = !!editingWorkflow.reminder_enabled;
       document.getElementById('wfReminderMins').value = editingWorkflow.reminder_minutes || 60;
+      const defRemMsg = "⏰ *Meeting Reminder!*\n\nHi {first_name}, looking forward to our *{brand} 1-on-1 Meet*!\n\n📅 *Date:* {slot_date}\n🕐 *Time:* {slot_time}\n🎥 *Google Meet:* {meet_link}\n\nSee you soon on the meet! 🚀";
+      document.getElementById('wfReminderMsgInput').value = editingWorkflow.reminder_message || defRemMsg;
+      document.getElementById('wfReminderTplName').value = editingWorkflow.reminder_template_name || <?= json_encode(WA_REMINDER_TEMPLATE_NAME) ?>;
+      document.getElementById('wfReminderTplLang').value = editingWorkflow.reminder_template_lang || <?= json_encode(WA_REMINDER_TEMPLATE_LANG) ?>;
+      document.getElementById('wfReminderMsgBox').style.display = 'none';
       if (!Array.isArray(editingWorkflow.drip_steps) || !editingWorkflow.drip_steps.length) {
         editingWorkflow.drip_steps = getDefaultClientDripSteps();
       }
@@ -2977,6 +3010,8 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
         chk.checked = false;
         if (editingWorkflow) editingWorkflow.reminder_enabled = false;
         if (wrap) wrap.style.display = 'none';
+        const rBox = document.getElementById('wfReminderMsgBox');
+        if (rBox) rBox.style.display = 'none';
         if (hint) {
           hint.style.display = 'inline';
           hint.textContent = 'Add a "+ Calendar Slot" step below to enable automated meeting reminders';
@@ -2984,6 +3019,10 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       } else {
         const on = chk.checked;
         if (wrap) wrap.style.display = on ? 'flex' : 'none';
+        if (!on) {
+          const rBox = document.getElementById('wfReminderMsgBox');
+          if (rBox) rBox.style.display = 'none';
+        }
         if (hint) {
           hint.style.display = on ? 'none' : 'inline';
           hint.textContent = 'Reminder OFF (turn ON to send pre-call WhatsApp reminder)';
@@ -3007,6 +3046,20 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
     window.setReminderPreset = function(mins) {
       const inp = document.getElementById('wfReminderMins');
       if (inp) inp.value = mins;
+    };
+
+    window.toggleReminderMsgPanel = function() {
+      const box = document.getElementById('wfReminderMsgBox');
+      if (!box) return;
+      box.style.display = box.style.display === 'none' ? 'block' : 'none';
+    };
+
+    window.insertReminderVar = function(token) {
+      const ta = document.getElementById('wfReminderMsgInput');
+      if (!ta) return;
+      const start = ta.selectionStart ?? ta.value.length;
+      ta.value = ta.value.slice(0, start) + token + ta.value.slice(ta.selectionEnd ?? start);
+      ta.focus();
     };
 
     window.toggleWfDripUI = function() {
@@ -3130,18 +3183,46 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       renderDripStepsEditor();
     };
 
+    window.updateDripBtnField = function(tIdx, bIdx, key, val) {
+      const btns = editingWorkflow?.drip_steps?.[tIdx]?.buttons;
+      if (!btns || !btns[bIdx]) return;
+      btns[bIdx][key] = key === 'title' ? String(val || '').slice(0, 20) : val;
+    };
+
+    window.insertDripVar = function(idx, token) {
+      const ta = document.getElementById(`dripMsgArea_${idx}`);
+      if (!ta || !editingWorkflow?.drip_steps?.[idx]) return;
+      const start = ta.selectionStart ?? ta.value.length;
+      ta.value = ta.value.slice(0, start) + token + ta.value.slice(ta.selectionEnd ?? start);
+      editingWorkflow.drip_steps[idx].message = ta.value;
+      ta.focus();
+    };
+
     function renderDripStepsEditor() {
       const wrap = document.getElementById('wfDripStepsEditorList');
       if (!wrap || !editingWorkflow) return;
       const dSteps = editingWorkflow.drip_steps || getDefaultClientDripSteps();
+      const actionOpts = [
+        { id: 'drip_book', label: '📅 Jump to Calendar Slot' },
+        { id: 'drip_callme', label: '📞 Request Team Call' },
+        { id: 'drip_question', label: '💬 Ask Human Question' },
+        { id: 'drip_optout', label: '✕ Close / Not Interested' },
+      ];
       wrap.innerHTML = dSteps.map((ds, idx) => {
         const mins = getDripStepMinutes(ds);
         const unit = (ds.delay_unit === 'mins' || (ds.delay_unit !== 'hrs' && (mins < 60 || mins % 60 !== 0))) ? 'mins' : 'hrs';
         const dispVal = unit === 'mins' ? mins : +(mins / 60).toFixed(2);
-        const btns = (ds.buttons || []).map(b => `<span class="msg-opt-chip">${esc(b.title)}</span>`).join(' ');
         const winBadge = (mins > 1410)
           ? '<span class="badge badge-call">72h Ad Leads Only (₹0)</span>'
           : '<span class="badge badge-done">All Leads &lt;24h (₹0)</span>';
+        const btnsHtml = (ds.buttons || []).map((b, bIdx) => `
+          <div style="display:flex;gap:5px;align-items:center;flex:1;min-width:210px;">
+            <input type="text" class="field-input" maxlength="20" value="${esc(b.title || '')}" placeholder="Button text (≤20)" style="padding:4px 8px;font-size:11.5px;background:#fff;" oninput="updateDripBtnField(${idx}, ${bIdx}, 'title', this.value)" />
+            <select class="field-select" style="padding:4px 6px;font-size:11px;background:#fff;width:155px;" onchange="updateDripBtnField(${idx}, ${bIdx}, 'id', this.value)">
+              ${actionOpts.map(ao => `<option value="${ao.id}" ${b.id === ao.id ? 'selected' : ''}>${ao.label}</option>`).join('')}
+            </select>
+          </div>
+        `).join('');
         return `
           <div style="background:#fff;border:1px solid var(--border);border-radius:9px;padding:10px 12px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
@@ -3159,10 +3240,14 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
                 ${dSteps.length > 1 ? `<button type="button" class="btn-danger" style="padding:3px 7px;font-size:11px;" title="Remove Touch" onclick="removeDripTouchUI(${idx})">✕</button>` : ''}
               </div>
             </div>
-            <textarea class="field-textarea" style="min-height:66px;font-size:12.5px;" oninput="updateDripStepField(${idx}, 'message', this.value)">${esc(ds.message || '')}</textarea>
-            <div style="margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <span style="font-size:11px;color:var(--muted);font-weight:600;">Quick Buttons:</span> ${btns}
+            <textarea id="dripMsgArea_${idx}" class="field-textarea" style="min-height:66px;font-size:12.5px;" oninput="updateDripStepField(${idx}, 'message', this.value)">${esc(ds.message || '')}</textarea>
+            <div class="var-chips" style="margin-bottom:7px;">
+              <button type="button" class="var-chip" onclick="insertDripVar(${idx}, '{first_name}')">+ Name</button>
+              <button type="button" class="var-chip" onclick="insertDripVar(${idx}, '{brand}')">+ Brand</button>
+              <button type="button" class="var-chip" onclick="insertDripVar(${idx}, '{industry}')">+ Industry</button>
             </div>
+            <div style="font-size:11px;color:var(--muted);font-weight:600;margin-bottom:4px;">Quick Reply Buttons (Max 20 chars each — editable in any language):</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">${btnsHtml}</div>
           </div>`;
       }).join('');
     }
@@ -3708,6 +3793,9 @@ function callGraphApiRaw($url, $method = 'GET', $body = null) {
       const hasCal = (editingWorkflow.steps || []).some(s => s.type === 'calendar_slot');
       editingWorkflow.reminder_enabled = hasCal && !!document.getElementById('wfReminderEnabled')?.checked;
       editingWorkflow.reminder_minutes = Math.max(5, Math.min(10080, parseInt(document.getElementById('wfReminderMins')?.value || '60', 10) || 60));
+      editingWorkflow.reminder_message = document.getElementById('wfReminderMsgInput')?.value.trim() || '';
+      editingWorkflow.reminder_template_name = document.getElementById('wfReminderTplName')?.value.trim() || '';
+      editingWorkflow.reminder_template_lang = document.getElementById('wfReminderTplLang')?.value.trim() || 'en';
       editingWorkflow.drip_enabled = !!document.getElementById('wfDripEnabled')?.checked;
       editingWorkflow.drip_quiet_start = Math.max(0, Math.min(23, parseInt(document.getElementById('wfDripQuietStart')?.value || '9', 10) || 9));
       editingWorkflow.drip_quiet_end = Math.max(1, Math.min(24, parseInt(document.getElementById('wfDripQuietEnd')?.value || '20', 10) || 20));

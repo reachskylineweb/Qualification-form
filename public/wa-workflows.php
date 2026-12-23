@@ -9,6 +9,10 @@ require_once __DIR__ . '/wa-config.php';
 
 define('WORKFLOWS_FILE', SESSIONS_DIR . '/workflows.json');
 
+function getDefaultMeetingReminderMessage() {
+    return "⏰ *Meeting Reminder!*\n\nHi {first_name}, looking forward to our *{brand} 1-on-1 Meet*!\n\n📅 *Date:* {slot_date}\n🕐 *Time:* {slot_time}\n🎥 *Google Meet:* {meet_link}\n\nSee you soon on the meet! 🚀";
+}
+
 function getDefaultDripSteps() {
     return [
         [
@@ -71,6 +75,11 @@ function getDefaultDripSteps() {
 
 function normalizeWorkflowDripConfig($wf) {
     if (!is_array($wf)) return $wf;
+    $remMsg = trim((string)($wf['reminder_message'] ?? ''));
+    $wf['reminder_message'] = $remMsg !== '' ? $remMsg : getDefaultMeetingReminderMessage();
+    $wf['reminder_template_name'] = trim((string)($wf['reminder_template_name'] ?? '')) ?: WA_REMINDER_TEMPLATE_NAME;
+    $wf['reminder_template_lang'] = trim((string)($wf['reminder_template_lang'] ?? '')) ?: WA_REMINDER_TEMPLATE_LANG;
+
     if (!array_key_exists('drip_enabled', $wf)) {
         $wf['drip_enabled'] = true;
     } else {
@@ -176,6 +185,9 @@ function getDefaultQualificationWorkflow() {
         'is_default' => true,
         'reminder_enabled' => true,
         'reminder_minutes' => 60,
+        'reminder_message' => getDefaultMeetingReminderMessage(),
+        'reminder_template_name' => WA_REMINDER_TEMPLATE_NAME,
+        'reminder_template_lang' => WA_REMINDER_TEMPLATE_LANG,
         'drip_enabled' => true,
         'drip_quiet_start' => 9,
         'drip_quiet_end' => 20,

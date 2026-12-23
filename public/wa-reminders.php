@@ -158,12 +158,19 @@ if (!function_exists('processDueAppointmentReminders')) {
                 }
             }
 
+            $remTplName = ($liveWf !== null && !empty($liveWf['reminder_template_name']))
+                ? trim((string)$liveWf['reminder_template_name'])
+                : WA_REMINDER_TEMPLATE_NAME;
+            $remTplLang = ($liveWf !== null && !empty($liveWf['reminder_template_lang']))
+                ? trim((string)$liveWf['reminder_template_lang'])
+                : WA_REMINDER_TEMPLATE_LANG;
+
             $secsSinceLastMsg = $now - $lastUserAt;
             $windowLimit = $isAdLead ? 255600 : 84600; // 71h for Ad leads, 23.5h for standard chats
             $withinFreeWindow = ($lastUserAt > 0 && $secsSinceLastMsg < $windowLimit);
             $expectedMode = $withinFreeWindow
                 ? ($isAdLead ? '72h Ad Free Window' : '24h Free Chat Window')
-                : ('Utility Template (' . WA_REMINDER_TEMPLATE_NAME . ')');
+                : ('Utility Template (' . $remTplName . ')');
 
             $leadWindowSecs = ($remMins + 20) * 60;
             $triggerTs = $slotTs > 0 ? ($slotTs - ($remMins * 60)) : 0;
@@ -245,9 +252,31 @@ if (!function_exists('processDueAppointmentReminders')) {
 
             if ($withinFreeWindow) {
                 $sendMode = $isAdLead ? 'service_ad_72h_window' : 'service_24h_window';
-                $logMsgText = "⏰ *Meeting Reminder!*\n\nHi {$firstName}, looking forward to our *Reach Skyline 1-on-1 Discovery Meet*!\n\n📅 *Date:* {$slotDate}\n🕐 *Time:* {$slotTime}"
-                    . ($meetLink !== '' ? "\n🎥 *Google Meet:* {$meetLink}" : '')
-                    . "\n\nSee you soon on the meet! 🚀";
+                $brand = getBrandSettings();
+                $brandTitle = trim((string)($brand['business_name'] ?: $brand['app_name'])) ?: 'Our Team';
+                $fullName = trim((string)($b['name'] ?? 'there')) ?: 'there';
+                $industryVal = trim((string)($b['industry'] ?? ''));
+                if ($industryVal === 'WhatsApp Funnel Lead') $industryVal = '';
+                $rawRemTemplate = ($liveWf !== null && trim((string)($liveWf['reminder_message'] ?? '')) !== '')
+                    ? (string)$liveWf['reminder_message']
+                    : getDefaultMeetingReminderMessage();
+
+                $logMsgText = strtr($rawRemTemplate, [
+                    '{first_name}'  => $firstName,
+                    '{name}'        => $fullName,
+                    '{brand}'       => $brandTitle,
+                    '{slot_date}'   => $slotDate,
+                    '{slot_time}'   => $slotTime,
+                    '{booked_slot}' => (string)($b['slot_label'] ?? ($slotDate . ' • ' . $slotTime)),
+                    '{meet_link}'   => $meetLink,
+                    '{industry}'    => $industryVal ?: 'your business',
+                ]);
+                if ($meetLink === '') {
+                    // Clean up empty Meet Link line if calendar event had no Meet URL
+                    $logMsgText = preg_replace('/\n?[^\n]*\{?meet_link\}?[^\n]*:\s*(?=\n|$)/i', '', $logMsgText);
+                }
+                $logMsgText = trim(preg_replace("/\n{3,}/", "\n\n", $logMsgText));
+
                 $apiRes = sendReminderMetaApi($phoneNumberId, [
                     'messaging_product' => 'whatsapp',
                     'recipient_type' => 'individual',
@@ -257,15 +286,15 @@ if (!function_exists('processDueAppointmentReminders')) {
                 ]);
             } else {
                 $sendMode = 'utility_template';
-                $logMsgText = "⏰ [Template: " . WA_REMINDER_TEMPLATE_NAME . "] Reminder for {$firstName}: {$slotDate} at {$slotTime}";
+                $logMsgText = "⏰ [Template: " . $remTplName . "] Reminder for {$firstName}: {$slotDate} at {$slotTime}";
                 $apiRes = sendReminderMetaApi($phoneNumberId, [
                     'messaging_product' => 'whatsapp',
                     'recipient_type' => 'individual',
                     'to' => $phone,
                     'type' => 'template',
                     'template' => [
-                        'name' => WA_REMINDER_TEMPLATE_NAME,
-                        'language' => ['code' => WA_REMINDER_TEMPLATE_LANG],
+                        'name' => $remTplName,
+                        'language' => ['code' => $remTplLang],
                         'components' => [
                             [
                                 'type' => 'body',
