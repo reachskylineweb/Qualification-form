@@ -190,6 +190,9 @@ $optOutPhrases = [
     'do not call', 'dont call', "don't call", 'dont disturb', "don't disturb",
     'வேண்டாம்', 'முடித்துக்கொள்', 'vendaam', 'vendam',
     'रुचि नहीं है', 'बंद करें', 'താൽപ്പര്യമില്ല', 'ఆసక్తి లేదు',
+    'ಆಸಕ್ತಿ ಇಲ್ಲ', 'ಬೇಡ', 'ಮುಕ್ತಾಯಗೊಳಿಸಿ',
+    'स्वारस्य नाही', 'सध्या नको', 'बंद करा', 'नको',
+    'غير مهتم', 'إغلاق الطلب', 'لا شكرا', 'لا شكراً', 'إلغاء', 'توقف',
 ];
 $isOptOutAction = ($selectedId === 'drip_optout') || (
     $selectedId === ''
@@ -224,7 +227,10 @@ if ($isOptOutAction) {
 
 $isCallMeAction = ($selectedId === 'drip_callme') || (
     $selectedId === ''
-    && in_array($cleanLowerText, ['call me', 'call me instead', 'please call me'], true)
+    && (
+        in_array($cleanLowerText, ['call me', 'call me instead', 'please call me'], true)
+        || in_array(trim($userText), ['என்னை அழைக்கவும்', 'मुझे कॉल करें', 'എന്നെ വിളിക്കൂ', 'నాకు కాల్ చేయండి', 'ನನಗೆ ಕರೆ ಮಾಡಿ', 'मला कॉल करा', 'اتصل بي'], true)
+    )
 );
 $isQuestionAction = ($selectedId === 'drip_question');
 

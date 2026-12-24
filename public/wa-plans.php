@@ -2,7 +2,7 @@
 /**
  * ReachSkyline SaaS — Plan-Wise Tier Limits & Multi-Language Bot Starter Packs
  * Tiers: free | starter | medium | pro (Default workspace tier: pro)
- * Supported Starter Languages: en, ta, tanglish, hi, ml, te (+ custom on Pro)
+ * Supported Starter Languages: en, ta, tanglish, hi, ml, te, kn, mr, ar (+ custom on Pro)
  */
 
 define('WA_SAAS_PLAN_FILE', SESSIONS_DIR . '/saas_plan.json');
@@ -273,6 +273,7 @@ function getSupportedBotLanguages() {
                 'cal_msg' => "மிக்க நன்றி *{first_name}*! 🎉 வாட்ஸ்அப் உள்ளேயே உங்கள் *1-on-1 Google Meet* நேரத்தை முன்பதிவு செய்யலாம்.\n\nஉங்களுக்கு வசதியான *தேதியை* கீழே தேர்ந்தெடுக்கவும்:",
                 'end_title' => 'உறுதிப்படுத்தல் செய்தி',
                 'end_msg' => "நன்றி *{first_name}*! 🙌\n\n📅 *உங்கள் நேரம்:* {booked_slot}\n\nஉங்கள் 1-on-1 ஆலோசனை உறுதி செய்யப்பட்டது — மீட்டிங்கில் சந்திப்போம்! 🚀",
+                'end_msg_nocal' => "நன்றி *{first_name}*! 🙌 உங்கள் விவரங்கள் பெறப்பட்டன. எங்கள் *{brand}* குழு விரைவில் உங்களை தொடர்பு கொள்ளும்.",
                 'reminder_msg' => "⏰ *மீட்டிங் நினைவூட்டல்!*\n\nவணக்கம் {first_name}, நமது *{brand} 1-on-1 ஆலோசனை* விரைவில் தொடங்க உள்ளது!\n\n📅 *தேதி:* {slot_date}\n🕐 *நேரம்:* {slot_time}\n🎥 *Google Meet:* {meet_link}\n\nவிரைவில் சந்திப்போம்! 🚀",
                 'drip' => [
                     [
@@ -349,6 +350,7 @@ function getSupportedBotLanguages() {
                 'cal_msg' => "Super *{first_name}*! 🎉 WhatsApp chat-ah vittu veliya pogama ingaye unga *1-on-1 Google Meet* slot book pannikalam.\n\nUngaluku free-ah irukura *Date*-ah select pannunga:",
                 'end_title' => 'Closing Confirmation',
                 'end_msg' => "Nandri *{first_name}*! 🙌\n\n📅 *Unga Confirmed Slot:* {booked_slot}\n\nUnga 1-on-1 appointment calendar-la confirm aagiruchu — live Meet-la santhipom! 🚀",
+                'end_msg_nocal' => "Nandri *{first_name}*! 🙌 Unga details receive aagiruchu. Enga *{brand}* team seekiram ungala contact pannuvaanga.",
                 'reminder_msg' => "⏰ *Meeting Reminder!*\n\nHi {first_name}, namma *{brand} 1-on-1 Meet* start aaga pogudhu!\n\n📅 *Date:* {slot_date}\n🕐 *Time:* {slot_time}\n🎥 *Google Meet:* {meet_link}\n\nMeet-la paakalam! 🚀",
                 'drip' => [
                     [
@@ -425,6 +427,7 @@ function getSupportedBotLanguages() {
                 'cal_msg' => "बहुत बढ़िया *{first_name}*! 🎉 आइए यहीं व्हाट्सएप में अपनी *1-on-1 Google Meet* बुक करें।\n\nकृपया नीचे सुविधाजनक *तारीख़* चुनें:",
                 'end_title' => 'बुकिंग कन्फ़र्मेशन',
                 'end_msg' => "धन्यवाद *{first_name}*! 🙌\n\n📅 *आपका स्लॉट:* {booked_slot}\n\nआपकी 1-on-1 मीटिंग कन्फ़र्म हो गई है — मीटिंग में मिलते हैं! 🚀",
+                'end_msg_nocal' => "धन्यवाद *{first_name}*! 🙌 आपकी जानकारी मिल गई है। हमारी *{brand}* टीम जल्द ही आपसे संपर्क करेगी।",
                 'reminder_msg' => "⏰ *मीटिंग रिमाइंडर!*\n\nनमस्ते {first_name}, हमारी *{brand} 1-on-1 मीटिंग* जल्द शुरू होने वाली है!\n\n📅 *तारीख़:* {slot_date}\n🕐 *समय:* {slot_time}\n🎥 *Google Meet:* {meet_link}\n\nजल्द मिलते हैं! 🚀",
                 'drip' => [
                     [
@@ -501,6 +504,7 @@ function getSupportedBotLanguages() {
                 'cal_msg' => "നന്ദി *{first_name}*! 🎉 വാട്ട്‌സ്ആപ്പിനുള്ളിൽ തന്നെ നിങ്ങളുടെ *1-on-1 Google Meet* ബുക്ക് ചെയ്യാം.\n\nഅനുയോജ്യമായ *തീയതി* തിരഞ്ഞെടുക്കുക:",
                 'end_title' => 'കൺഫർമേഷൻ സന്ദേശം',
                 'end_msg' => "നന്ദി *{first_name}*! 🙌\n\n📅 *നിങ്ങളുടെ സമയം:* {booked_slot}\n\nനിങ്ങളുടെ 1-on-1 മീറ്റിംഗ് കൺഫേം ആയിരിക്കുന്നു! 🚀",
+                'end_msg_nocal' => "നന്ദി *{first_name}*! 🙌 നിങ്ങളുടെ വിവരങ്ങൾ ലഭിച്ചു. ഞങ്ങളുടെ *{brand}* ടീം ഉടൻ ബന്ധപ്പെടും.",
                 'reminder_msg' => "⏰ *മീറ്റിംഗ് ഓർമ്മപ്പെടുത്തൽ!*\n\nനമസ്കാരം {first_name}, നമ്മുടെ *{brand} 1-on-1 മീറ്റിംഗ്* ഉടൻ ആരംഭിക്കും!\n\n📅 *തീയതി:* {slot_date}\n🕐 *സമയം:* {slot_time}\n🎥 *Google Meet:* {meet_link}\n\nഉടൻ കാണാം! 🚀",
                 'drip' => [
                     [
@@ -518,6 +522,23 @@ function getSupportedBotLanguages() {
                         'buttons' => [
                             ['id' => 'drip_book', 'title' => 'Pick Call Slot'],
                             ['id' => 'drip_callme', 'title' => 'എന്നെ വിളിക്കൂ'],
+                            ['id' => 'drip_optout', 'title' => 'താൽപ്പര്യമില്ല'],
+                        ],
+                    ],
+                    [
+                        'delay_minutes' => 2880, 'delay_unit' => 'hrs',
+                        'message' => "നമസ്കാരം {first_name}, *{industry}* മേഖലയിലെ നിരവധി ബിസിനസുകൾ *{brand}* വഴി വളർച്ച നേടിയിട്ടുണ്ട്.\n\nസംസാരിക്കാൻ താഴെ സ്ലോട്ട് ബുക്ക് ചെയ്യുക.",
+                        'buttons' => [
+                            ['id' => 'drip_book', 'title' => 'Book Slot Now'],
+                            ['id' => 'drip_question', 'title' => 'സംശയമുണ്ട്'],
+                            ['id' => 'drip_optout', 'title' => 'താൽപ്പര്യമില്ല'],
+                        ],
+                    ],
+                    [
+                        'delay_minutes' => 4080, 'delay_unit' => 'hrs',
+                        'message' => "നമസ്കാരം {first_name}, ഇത് ഞങ്ങളുടെ അവസാന ഓട്ടോമാറ്റിക് സന്ദേശമാണ്. 🙏\n\n*{brand}* ടീമുമായി സംസാരിക്കാൻ *Book Call* അമർത്തുക.",
+                        'buttons' => [
+                            ['id' => 'drip_book', 'title' => 'Book Call'],
                             ['id' => 'drip_optout', 'title' => 'താൽപ്പര്യമില്ല'],
                         ],
                     ],
@@ -560,6 +581,7 @@ function getSupportedBotLanguages() {
                 'cal_msg' => "ధన్యవాదాలు *{first_name}*! 🎉 వాట్సాప్‌లోనే మీ *1-on-1 Google Meet* స్లాట్ బుక్ చేసుకోండి.\n\nమీకు అనుకూలమైన *తేదీని* ఎంచుకోండి:",
                 'end_title' => 'కన్ఫర్మేషన్ మెసేజ్',
                 'end_msg' => "ధన్యవాదాలు *{first_name}*! 🙌\n\n📅 *మీ స్లాట్:* {booked_slot}\n\nమీ 1-on-1 మీటింగ్ కన్ఫర్మ్ అయింది — మీటింగ్‌లో కలుద్దాం! 🚀",
+                'end_msg_nocal' => "ధన్యవాదాలు *{first_name}*! 🙌 మీ వివరాలు అందాయి. మా *{brand}* టీమ్ త్వరలో మిమ్మల్ని సంప్రదిస్తుంది.",
                 'reminder_msg' => "⏰ *మీటింగ్ రిమైండర్!*\n\nనమస్కారం {first_name}, మన *{brand} 1-on-1 మీటింగ్* త్వరలో ప్రారంభమవుతుంది!\n\n📅 *తేదీ:* {slot_date}\n🕐 *సమయం:* {slot_time}\n🎥 *Google Meet:* {meet_link}\n\nత్వరలో కలుద్దాం! 🚀",
                 'drip' => [
                     [
@@ -578,6 +600,254 @@ function getSupportedBotLanguages() {
                             ['id' => 'drip_book', 'title' => 'Pick Call Slot'],
                             ['id' => 'drip_callme', 'title' => 'నాకు కాల్ చేయండి'],
                             ['id' => 'drip_optout', 'title' => 'ఆసక్తి లేదు'],
+                        ],
+                    ],
+                    [
+                        'delay_minutes' => 2880, 'delay_unit' => 'hrs',
+                        'message' => "నమస్కారం {first_name}, *{industry}* రంగంలోని అనేక వ్యాపారాలు *{brand}* తో కలిసి వేగంగా అభివృద్ధి చెందాయి.\n\nమాట్లాడటానికి స్లాట్ బుక్ చేయండి లేదా *ఆసక్తి లేదు* నొక్కండి.",
+                        'buttons' => [
+                            ['id' => 'drip_book', 'title' => 'Book Slot Now'],
+                            ['id' => 'drip_question', 'title' => 'ప్రశ్న ఉంది'],
+                            ['id' => 'drip_optout', 'title' => 'ఆసక్తి లేదు'],
+                        ],
+                    ],
+                    [
+                        'delay_minutes' => 4080, 'delay_unit' => 'hrs',
+                        'message' => "నమస్కారం {first_name}, ఇది మా చివరి ఆటోమేటిక్ సందేశం. 🙏\n\n*{brand}* టీమ్‌తో మాట్లాడాలనుకుంటే *Book Call* నొక్కండి.",
+                        'buttons' => [
+                            ['id' => 'drip_book', 'title' => 'Book Call'],
+                            ['id' => 'drip_optout', 'title' => 'ఆసక్తి లేదు'],
+                        ],
+                    ],
+                ],
+            ],
+        ],
+        'kn' => [
+            'code' => 'kn',
+            'name' => 'Kannada',
+            'native' => 'ಕನ್ನಡ (Kannada)',
+            'flag' => '🇮🇳',
+            'default_keywords' => ['ನಮಸ್ಕಾರ', 'namaskara', 'kannada'],
+            'runtime' => [
+                'select_date_btn' => 'ದಿನಾಂಕ ಆಯ್ಕೆಮಾಡಿ',
+                'avail_dates_sec' => 'ಲಭ್ಯವಿರುವ ದಿನಾಂಕಗಳು',
+                'pick_time_btn' => 'ಸಮಯ ಆಯ್ಕೆಮಾಡಿ',
+                'open_timings_sec' => 'ಲಭ್ಯವಿರುವ ಸಮಯಗಳು',
+                'back_date_title' => '← ಬೇರೆ ದಿನಾಂಕ',
+                'back_date_desc' => 'ದಿನಾಂಕಗಳ ಪಟ್ಟಿಗೆ ಹಿಂತಿರುಗಿ',
+                'slot_desc' => '30-ನಿಮಿಷದ 1-on-1 ಮೀಟಿಂಗ್',
+                'slots_avail_suffix' => 'ಸ್ಲಾಟ್‌ಗಳು ಲಭ್ಯ',
+                'reprompt_date' => 'ದಯವಿಟ್ಟು ಕೆಳಗಿನ ಪಟ್ಟಿಯಿಂದ ಸರಿಯಾದ *ದಿನಾಂಕವನ್ನು* ಆಯ್ಕೆಮಾಡಿ 👇',
+                'reprompt_time' => 'ದಯವಿಟ್ಟು ಕೆಳಗಿನ ಸಮಯಗಳಲ್ಲಿ ಒಂದನ್ನು ಆಯ್ಕೆಮಾಡಿ 👇',
+                'reprompt_option' => 'ದಯವಿಟ್ಟು ಕೆಳಗಿನ ಆಯ್ಕೆಗಳಲ್ಲಿ ಒಂದನ್ನು ಆರಿಸಿ 👇',
+                'reprompt_text' => 'ಮುಂದುವರಿಯಲು ದಯವಿಟ್ಟು ಸರಿಯಾದ *{field}* ನಮೂದಿಸಿ.',
+                'slot_taken' => 'ಕ್ಷಮಿಸಿ, ಆ ಸಮಯ ಈಗಷ್ಟೇ ಬುಕ್ ಆಗಿದೆ. ದಯವಿಟ್ಟು ಬೇರೆ ಸಮಯ ಆಯ್ಕೆಮಾಡಿ 👇',
+                'slots_full' => 'ಪ್ರಸ್ತುತ ಎಲ್ಲಾ ಸ್ಲಾಟ್‌ಗಳು ಭರ್ತಿಯಾಗಿವೆ. ನಮ್ಮ ತಂಡ ಶೀಘ್ರದಲ್ಲೇ ನಿಮ್ಮನ್ನು ಸಂಪರ್ಕಿಸುತ್ತದೆ!',
+                'time_header' => "📅 *{date}*\nನಿಮಗೆ ಅನುಕೂಲಕರವಾದ *ಸಮಯವನ್ನು* (IST) ಕೆಳಗೆ ಆಯ್ಕೆಮಾಡಿ:",
+                'optout_close' => "ಅರ್ಥವಾಯಿತು {first_name}! 🙏 ನಿಮ್ಮ ವಿಚಾರಣೆಯನ್ನು ಮುಕ್ತಾಯಗೊಳಿಸಿದ್ದೇವೆ — ನಮ್ಮ *{brand}* ತಂಡ ನಿಮಗೆ ತೊಂದರೆ ನೀಡುವುದಿಲ್ಲ.\n\nಭವಿಷ್ಯದಲ್ಲಿ ಯಾವಾಗ ಬೇಕಾದರೂ *Hi* ಎಂದು ಕಳುಹಿಸಿ ಸಂಪರ್ಕಿಸಬಹುದು!",
+                'callme_ack' => "ಖಂಡಿತ *{first_name}*! 📞 ನಮ್ಮ *{brand}* ತಂಡ ನಿಮಗೆ *+{phone}* ಸಂಖ್ಯೆಗೆ ಕರೆ ಮಾಡುತ್ತದೆ.\n\nಮಾತನಾಡಲು ಸೂಕ್ತ ಸಮಯವಿದ್ದರೆ ಇಲ್ಲಿ ತಿಳಿಸಿ!",
+                'question_ack' => "ಸಂತೋಷ *{first_name}*! 💬 ನಿಮ್ಮ ಪ್ರಶ್ನೆಯನ್ನು ಇಲ್ಲಿ ಟೈಪ್ ಮಾಡಿ — ನಮ್ಮ *{brand}* ತಜ್ಞರು ನಿಮಗೆ ನೇರವಾಗಿ ಉತ್ತರಿಸುತ್ತಾರೆ.",
+            ],
+            'starter_template' => [
+                'flow_desc' => 'ಕನ್ನಡ ವಾಟ್ಸಾಪ್ ಲೀಡ್ ಮತ್ತು ಮೀಟಿಂಗ್ ಬುಕಿಂಗ್ ಫ್ಲೋ (Kannada Flow)',
+                'q1_title' => 'ಬಿಸಿನೆಸ್ ವಲಯ',
+                'q1_msg' => "ನಮಸ್ಕಾರ {first_name}! 👋 *{brand}* ಗೆ ಸ್ವಾಗತ.\n\nನಮ್ಮ *1-on-1 ಸಮಾಲೋಚನೆಗೆ* ಮುನ್ನ, ನಿಮ್ಮ ಬಿಸಿನೆಸ್ ಯಾವ *ವಲಯಕ್ಕೆ (Industry)* ಸೇರಿದೆ ಎಂದು ಆಯ್ಕೆಮಾಡಿ:",
+                'q1_btn' => 'ವಲಯ ಆಯ್ಕೆಮಾಡಿ',
+                'q1_opts' => ['IT ಮತ್ತು ಸಾಫ್ಟ್‌ವೇರ್', 'ಇ-ಕಾಮರ್ಸ್ & ರೀಟೇಲ್', 'ಹೆಲ್ತ್‌ಕೇರ್ & ಕ್ಲಿನಿಕ್', 'ರಿಯಲ್ ಎಸ್ಟೇಟ್', 'ಶಿಕ್ಷಣ & ತರಬೇತಿ', 'ಇತರೆ (Others)'],
+                'cal_title' => 'ಸ್ಲಾಟ್ ಬುಕ್ ಮಾಡಿ',
+                'cal_msg' => "ಧನ್ಯವಾದಗಳು *{first_name}*! 🎉 ವಾಟ್ಸಾಪ್ ಒಳಗಡೆಯೇ ನಿಮ್ಮ *1-on-1 Google Meet* ಸಮಯವನ್ನು ಬುಕ್ ಮಾಡಿ.\n\nದಯವಿಟ್ಟು ಅನುಕೂಲಕರ *ದಿನಾಂಕವನ್ನು* ಆಯ್ಕೆಮಾಡಿ:",
+                'end_title' => 'ಬುಕಿಂಗ್ ದೃಢೀಕರಣ',
+                'end_msg' => "ಧನ್ಯವಾದಗಳು *{first_name}*! 🙌\n\n📅 *ನಿಮ್ಮ ಸಮಯ:* {booked_slot}\n\nನಿಮ್ಮ 1-on-1 ಮೀಟಿಂಗ್ ದೃಢೀಕರಿಸಲಾಗಿದೆ — ಮೀಟಿಂಗ್‌ನಲ್ಲಿ ಭೇಟಿಯಾಗೋಣ! 🚀",
+                'end_msg_nocal' => "ಧನ್ಯವಾದಗಳು *{first_name}*! 🙌 ನಿಮ್ಮ ವಿವರಗಳನ್ನು ಸ್ವೀಕರಿಸಲಾಗಿದೆ. ನಮ್ಮ *{brand}* ತಂಡ ಶೀಘ್ರದಲ್ಲೇ ನಿಮ್ಮನ್ನು ಸಂಪರ್ಕಿಸುತ್ತದೆ.",
+                'reminder_msg' => "⏰ *ಮೀಟಿಂಗ್ ಜ್ಞಾಪನೆ!*\n\nನಮಸ್ಕಾರ {first_name}, ನಮ್ಮ *{brand} 1-on-1 ಮೀಟಿಂಗ್* ಶೀಘ್ರದಲ್ಲೇ ಪ್ರಾರಂಭವಾಗಲಿದೆ!\n\n📅 *ದಿನಾಂಕ:* {slot_date}\n🕐 *ಸಮಯ:* {slot_time}\n🎥 *Google Meet:* {meet_link}\n\nಶೀಘ್ರದಲ್ಲೇ ಭೇಟಿಯಾಗೋಣ! 🚀",
+                'drip' => [
+                    [
+                        'delay_minutes' => 240, 'delay_unit' => 'hrs',
+                        'message' => "ನಮಸ್ಕಾರ {first_name}! 👋 *{brand}* ತಂಡದಿಂದ ಒಂದು ಸಣ್ಣ ಸಂದೇಶ.\n\n15 ನಿಮಿಷದ *1-on-1 ಕರೆಯಲ್ಲಿ* ನಿಮ್ಮ ಬಿಸಿನೆಸ್ ಬೆಳವಣಿಗೆಯ ಸ್ಪಷ್ಟ ಯೋಜನೆಯನ್ನು ಚರ್ಚಿಸೋಣ.\n\nಇಲ್ಲಿಯೇ ಸಮಯ ಆಯ್ಕೆ ಮಾಡುತ್ತೀರಾ?",
+                        'buttons' => [
+                            ['id' => 'drip_book', 'title' => 'ಸ್ಲಾಟ್ ಬುಕ್ ಮಾಡಿ'],
+                            ['id' => 'drip_question', 'title' => 'ಪ್ರಶ್ನೆ ಇದೆ'],
+                            ['id' => 'drip_optout', 'title' => 'ಆಸಕ್ತಿ ಇಲ್ಲ'],
+                        ],
+                    ],
+                    [
+                        'delay_minutes' => 1200, 'delay_unit' => 'hrs',
+                        'message' => "ನಮಸ್ಕಾರ {first_name}, ವಾಟ್ಸಾಪ್‌ನಲ್ಲೇ 10 ಸೆಕೆಂಡುಗಳಲ್ಲಿ ನಿಮ್ಮ *1-on-1 Google Meet* ಸ್ಲಾಟ್ ಬುಕ್ ಮಾಡಬಹುದು! 🙂\n\nಬೇಡವಾದಲ್ಲಿ *ಆಸಕ್ತಿ ಇಲ್ಲ* ಒತ್ತಿ.",
+                        'buttons' => [
+                            ['id' => 'drip_book', 'title' => 'ಸಮಯ ಆಯ್ಕೆಮಾಡಿ'],
+                            ['id' => 'drip_callme', 'title' => 'ನನಗೆ ಕರೆ ಮಾಡಿ'],
+                            ['id' => 'drip_optout', 'title' => 'ಆಸಕ್ತಿ ಇಲ್ಲ'],
+                        ],
+                    ],
+                    [
+                        'delay_minutes' => 2880, 'delay_unit' => 'hrs',
+                        'message' => "ನಮಸ್ಕಾರ {first_name}, *{industry}* ಕ್ಷೇತ್ರದ ಅನೇಕ ಉದ್ಯಮಗಳು *{brand}* ಮೂಲಕ ಉತ್ತಮ ಪ್ರಗತಿ ಸಾಧಿಸಿವೆ.\n\nಮಾತನಾಡಲು ಕೆಳಗೆ ಬುಕ್ ಮಾಡಿ ಅಥವಾ *ಮುಕ್ತಾಯಗೊಳಿಸಿ* ಒತ್ತಿ.",
+                        'buttons' => [
+                            ['id' => 'drip_book', 'title' => 'ಸ್ಲಾಟ್ ಬುಕ್ ಮಾಡಿ'],
+                            ['id' => 'drip_question', 'title' => 'ಪ್ರಶ್ನೆ ಇದೆ'],
+                            ['id' => 'drip_optout', 'title' => 'ಮುಕ್ತಾಯಗೊಳಿಸಿ'],
+                        ],
+                    ],
+                    [
+                        'delay_minutes' => 4080, 'delay_unit' => 'hrs',
+                        'message' => "ನಮಸ್ಕಾರ {first_name}, ಇದು ನಮ್ಮ ಕೊನೆಯ ಸ್ವಯಂಚಾಲಿತ ಸಂದೇಶ. 🙏\n\n*{brand}* ತಂಡದೊಂದಿಗೆ ಮಾತನಾಡಲು *ಸ್ಲಾಟ್ ಬುಕ್ ಮಾಡಿ* ಒತ್ತಿ, ಇಲ್ಲದಿದ್ದರೆ ನಿಮ್ಮ ಫೈಲ್ ಮುಕ್ತಾಯಗೊಳಿಸುತ್ತೇವೆ.",
+                        'buttons' => [
+                            ['id' => 'drip_book', 'title' => 'ಸ್ಲಾಟ್ ಬುಕ್ ಮಾಡಿ'],
+                            ['id' => 'drip_optout', 'title' => 'ಆಸಕ್ತಿ ಇಲ್ಲ'],
+                        ],
+                    ],
+                ],
+            ],
+        ],
+        'mr' => [
+            'code' => 'mr',
+            'name' => 'Marathi',
+            'native' => 'मराठी (Marathi)',
+            'flag' => '🇮🇳',
+            'default_keywords' => ['नमस्कार', 'namaskar', 'marathi'],
+            'runtime' => [
+                'select_date_btn' => 'तारीख निवडा',
+                'avail_dates_sec' => 'उपलब्ध तारखा',
+                'pick_time_btn' => 'वेळ निवडा',
+                'open_timings_sec' => 'उपलब्ध वेळा',
+                'back_date_title' => '← दुसरी तारीख निवडा',
+                'back_date_desc' => 'तारखांच्या यादीकडे परत जा',
+                'slot_desc' => '30-मिनिटे 1-on-1 मीटिंग',
+                'slots_avail_suffix' => 'स्लॉट्स उपलब्ध',
+                'reprompt_date' => 'कृपया खालील यादीतून योग्य *तारीख* निवडा 👇',
+                'reprompt_time' => 'कृपया खालील उपलब्ध वेळांपैकी एक निवडा 👇',
+                'reprompt_option' => 'कृपया खालील पर्यायांपैकी एक निवडा 👇',
+                'reprompt_text' => 'पुढे जाण्यासाठी कृपया योग्य *{field}* टाईप करा.',
+                'slot_taken' => 'क्षमस्व, तो स्लॉट आत्ताच बुक झाला आहे. कृपया दुसरी वेळ निवडा 👇',
+                'slots_full' => 'सध्या सर्व स्लॉट्स पूर्ण झाले आहेत. आमची टीम लवकरच तुमच्याशी संपर्क साधेल!',
+                'time_header' => "📅 *{date}*\nकृपया तुमची सोयीची *वेळ* (IST) खाली निवडा:",
+                'optout_close' => "समजले {first_name}! 🙏 आम्ही तुमची चौकशी बंद केली आहे जेणेकरून आमची *{brand}* टीम तुम्हाला त्रास देणार नाही.\n\nभविष्यात कधीही जोडण्यासाठी येथे *Hi* पाठवा. शुभेच्छा!",
+                'callme_ack' => "नक्कीच *{first_name}*! 📞 आमची *{brand}* टीम तुम्हाला *+{phone}* वर कॉल करेल.\n\nबोलण्यासाठी तुमची सोयीची वेळ असल्यास येथे कळवा!",
+                'question_ack' => "नक्कीच *{first_name}*! 💬 कृपया तुमचा प्रश्न येथे टाईप करा — आमचे *{brand}* तज्ञ तुम्हाला थेट उत्तर देतील.",
+            ],
+            'starter_template' => [
+                'flow_desc' => 'मराठी व्हॉट्सॲप लीड आणि मीटिंग बुकिंग फ्लो (Marathi Flow)',
+                'q1_title' => 'व्यवसाय क्षेत्र',
+                'q1_msg' => "नमस्कार {first_name}! 👋 *{brand}* मध्ये तुमचे स्वागत आहे.\n\nआपल्या *1-on-1 मीटिंगपूर्वी*, तुमचा व्यवसाय कोणत्या *क्षेत्रातील (Industry)* आहे ते निवडा:",
+                'q1_btn' => 'क्षेत्र निवडा',
+                'q1_opts' => ['IT आणि सॉफ्टवेअर', 'ई-कॉमर्स आणि रिटेल', 'हेल्थकेअर व क्लिनिक', 'रिअल इस्टेट', 'शिक्षण आणि कोचिंग', 'इतर (Others)'],
+                'cal_title' => 'मीटिंग स्लॉट बुक करा',
+                'cal_msg' => "खूप छान *{first_name}*! 🎉 चला इथेच व्हॉट्सॲपमध्ये तुमची *1-on-1 Google Meet* बुक करूया.\n\nकृपया खाली सोयीची *तारीख* निवडा:",
+                'end_title' => 'बुकिंग कन्फर्मेशन',
+                'end_msg' => "धन्यवाद *{first_name}*! 🙌\n\n📅 *तुमचा स्लॉट:* {booked_slot}\n\nतुमची 1-on-1 मीटिंग कन्फर्म झाली आहे — मीटिंगमध्ये भेटूया! 🚀",
+                'end_msg_nocal' => "धन्यवाद *{first_name}*! 🙌 तुमची माहिती मिळाली आहे. आमची *{brand}* टीम लवकरच तुमच्याशी संपर्क साधेल.",
+                'reminder_msg' => "⏰ *मीटिंग रिमाइंडर!*\n\nनमस्कार {first_name}, आपली *{brand} 1-on-1 मीटिंग* लवकरच सुरू होणार आहे!\n\n📅 *तारीख:* {slot_date}\n🕐 *वेळ:* {slot_time}\n🎥 *Google Meet:* {meet_link}\n\nलवकरच भेटूया! 🚀",
+                'drip' => [
+                    [
+                        'delay_minutes' => 240, 'delay_unit' => 'hrs',
+                        'message' => "नमस्कार {first_name}! 👋 *{brand}* कडून एक छोटा मेसेज.\n\n15 मिनिटांच्या *1-on-1 कॉलमध्ये* आपण तुमच्या व्यवसाय वाढीच्या योजनेवर चर्चा करू.\n\nइथेच वेळ निवडायची का?",
+                        'buttons' => [
+                            ['id' => 'drip_book', 'title' => 'स्लॉट बुक करा'],
+                            ['id' => 'drip_question', 'title' => 'प्रश्न आहे'],
+                            ['id' => 'drip_optout', 'title' => 'स्वारस्य नाही'],
+                        ],
+                    ],
+                    [
+                        'delay_minutes' => 1200, 'delay_unit' => 'hrs',
+                        'message' => "नमस्कार {first_name}, तुम्ही 10 सेकंदात इथेच व्हॉट्सॲपवर तुमचा *1-on-1 स्लॉट* बुक करू शकता! 🙂\n\nसध्या गरज नसल्यास *सध्या नको* दाबा.",
+                        'buttons' => [
+                            ['id' => 'drip_book', 'title' => 'वेळ निवडा'],
+                            ['id' => 'drip_callme', 'title' => 'मला कॉल करा'],
+                            ['id' => 'drip_optout', 'title' => 'सध्या नको'],
+                        ],
+                    ],
+                    [
+                        'delay_minutes' => 2880, 'delay_unit' => 'hrs',
+                        'message' => "नमस्कार {first_name}, *{industry}* क्षेत्रातील अनेक व्यवसाय *{brand}* सोबत जोडून वेगाने वाढले आहेत.\n\nचर्चा करण्यासाठी खाली स्लॉट बुक करा किंवा *बंद करा* दाबा.",
+                        'buttons' => [
+                            ['id' => 'drip_book', 'title' => 'स्लॉट बुक करा'],
+                            ['id' => 'drip_question', 'title' => 'प्रश्न विचारा'],
+                            ['id' => 'drip_optout', 'title' => 'बंद करा'],
+                        ],
+                    ],
+                    [
+                        'delay_minutes' => 4080, 'delay_unit' => 'hrs',
+                        'message' => "नमस्कार {first_name}, हा आमचा शेवटचा ऑटोमॅटिक मेसेज आहे. 🙏\n\n*{brand}* टीमशी बोलण्यासाठी *स्लॉट बुक करा* दाबा, अन्यथा आम्ही तुमची चौकशी बंद करू.",
+                        'buttons' => [
+                            ['id' => 'drip_book', 'title' => 'स्लॉट बुक करा'],
+                            ['id' => 'drip_optout', 'title' => 'स्वारस्य नाही'],
+                        ],
+                    ],
+                ],
+            ],
+        ],
+        'ar' => [
+            'code' => 'ar',
+            'name' => 'Arabic',
+            'native' => 'العربية (Arabic)',
+            'flag' => '🇦🇪',
+            'default_keywords' => ['مرحبا', 'السلام عليكم', 'marhaba', 'arabic', 'حجز'],
+            'runtime' => [
+                'select_date_btn' => 'اختر التاريخ',
+                'avail_dates_sec' => 'التواريخ المتاحة',
+                'pick_time_btn' => 'اختر الوقت',
+                'open_timings_sec' => 'الأوقات المتاحة',
+                'back_date_title' => '← اختر تاريخاً آخر',
+                'back_date_desc' => 'العودة إلى قائمة التواريخ',
+                'slot_desc' => 'اجتماع استشاري 1-on-1 (30 د)',
+                'slots_avail_suffix' => 'مواعيد متاحة',
+                'reprompt_date' => 'يرجى اختيار *تاريخ* صحيح من القائمة أدناه 👇',
+                'reprompt_time' => 'يرجى اختيار أحد الأوقات المتاحة أدناه 👇',
+                'reprompt_option' => 'يرجى اختيار أحد الخيارات أدناه 👇',
+                'reprompt_text' => ' للمتابعة، يرجى إدخال *{field}* بشكل صحيح.',
+                'slot_taken' => 'عذراً، تم حجز هذا الموعد للتو. يرجى اختيار وقت آخر 👇',
+                'slots_full' => 'جميع المواعيد ممتلئة حالياً. سيتواصل معك فريقنا قريباً بمواعيد جديدة!',
+                'time_header' => "📅 *{date}*\nيرجى اختيار *الوقت* المناسب لك أدناه:",
+                'optout_close' => "تفهمنا ذلك يا {first_name}! 🙏 تم إغلاق طلبك حتى لا يزعجك فريق *{brand}*.\n\nيسعدنا تواصلك معنا في أي وقت مستقبلاً بإرسال *مرحبا*. نتمنى لك كل التوفيق!",
+                'callme_ack' => "بكل سرور يا *{first_name}*! 📞 تم إبلاغ فريق *{brand}* للاتصال بك على الرقم *+{phone}*.\n\nإذا كان لديك وقت مفضل للمكالمة، يمكنك كتابته هنا!",
+                'question_ack' => "يسعدنا مساعدتك يا *{first_name}*! 💬 تفضل بكتابة سؤالك هنا — تم إيقاف الرد الآلي مؤقتاً ليرد عليك مختص من *{brand}* مباشرة.",
+            ],
+            'starter_template' => [
+                'flow_desc' => 'مسار واتساب لتأهيل العملاء وحجز المواعيد بالعربية (Arabic Booking Flow)',
+                'q1_title' => 'مجال العمل',
+                'q1_msg' => "مرحباً {first_name}! 👋 أهلاً بك في *{brand}*.\n\nقبل حجز *اجتماعنا الاستشاري (1-on-1)*، ما هو *قطاع أعمالك*؟",
+                'q1_btn' => 'اختر القطاع',
+                'q1_opts' => ['تقنية المعلومات وSaaS', 'التجارة الإلكترونية', 'الصحة والعيادات', 'العقارات والمقاولات', 'التعليم والتدريب', 'أعمال أخرى'],
+                'cal_title' => 'حجز موعد الاجتماع',
+                'cal_msg' => "ممتاز يا *{first_name}*! 🎉 يمكنك حجز موعد *اجتماع Google Meet* مباشرة هنا داخل واتساب.\n\nيرجى اختيار *التاريخ* المناسب لك أدناه:",
+                'end_title' => 'تأكيد الحجز',
+                'end_msg' => "شكراً لك يا *{first_name}*! 🙌\n\n📅 *موعدك المؤكد:* {booked_slot}\n\nتم تأكيد اجتماعك مع *{brand}* على التقويم — نراك في الاجتماع! 🚀",
+                'end_msg_nocal' => "شكراً لك يا *{first_name}*! 🙌 تم استلام بياناتك بنجاح وسيتواصل معك فريق *{brand}* قريباً.",
+                'reminder_msg' => "⏰ *تذكير بالاجتماع!*\n\nمرحباً {first_name}، نتطلع للقائك في اجتماع *{brand}* قريباً!\n\n📅 *التاريخ:* {slot_date}\n🕐 *الوقت:* {slot_time}\n🎥 *رابط Google Meet:* {meet_link}\n\nنراك قريباً! 🚀",
+                'drip' => [
+                    [
+                        'delay_minutes' => 240, 'delay_unit' => 'hrs',
+                        'message' => "مرحباً {first_name}! 👋 متابعة سريعة من فريق *{brand}*.\n\nفي مكالمة قصيرة لمدة *15 دقيقة* سنناقش خطة واضحة لنمو أعمالك.\n\nهل ترغب في اختيار موعد مناسب هنا في المحادثة؟",
+                        'buttons' => [
+                            ['id' => 'drip_book', 'title' => 'حجز موعد'],
+                            ['id' => 'drip_question', 'title' => 'لدي استفسار'],
+                            ['id' => 'drip_optout', 'title' => 'غير مهتم'],
+                        ],
+                    ],
+                    [
+                        'delay_minutes' => 1200, 'delay_unit' => 'hrs',
+                        'message' => "مرحباً {first_name}، يمكنك اختيار موعد *اجتماع 1-on-1* مباشرة داخل واتساب في 10 ثوانٍ! 🙂\n\nإذا لم يكن الوقت مناسباً اضغط *غير مهتم*.",
+                        'buttons' => [
+                            ['id' => 'drip_book', 'title' => 'اختر الوقت'],
+                            ['id' => 'drip_callme', 'title' => 'اتصل بي'],
+                            ['id' => 'drip_optout', 'title' => 'غير مهتم'],
+                        ],
+                    ],
+                    [
+                        'delay_minutes' => 2880, 'delay_unit' => 'hrs',
+                        'message' => "مرحباً {first_name}، العديد من الشركات في قطاع *{industry}* حققت نمواً مميزاً مع *{brand}*.\n\nيسعدنا مشاركة خطة مناسبة لك في مكالمة قصيرة، أو اضغط *إغلاق الطلب*.",
+                        'buttons' => [
+                            ['id' => 'drip_book', 'title' => 'حجز موعد الآن'],
+                            ['id' => 'drip_question', 'title' => 'طرح سؤال'],
+                            ['id' => 'drip_optout', 'title' => 'إغلاق الطلب'],
+                        ],
+                    ],
+                    [
+                        'delay_minutes' => 4080, 'delay_unit' => 'hrs',
+                        'message' => "مرحباً {first_name}، هذه آخر رسالة متابعة تلقائية منا. 🙏\n\nاضغط *حجز موعد* أدناه للتحدث مع فريق *{brand}*، أو سنغلق ملفك بكل احترام.",
+                        'buttons' => [
+                            ['id' => 'drip_book', 'title' => 'حجز موعد'],
+                            ['id' => 'drip_optout', 'title' => 'غير مهتم'],
                         ],
                     ],
                 ],
