@@ -192,7 +192,7 @@ function getSupportedBotLanguages() {
                 'q1_title' => 'Business / Industry',
                 'q1_msg' => "Hi {first_name}! 👋 Welcome to *{brand}*.\n\nBefore our *1-on-1 consultation*, which *Industry / Business Category* best describes you?",
                 'q1_btn' => 'Select Category',
-                'q1_opts' => ['IT, SaaS & Tech', 'E-Commerce & Retail', 'Healthcare & Clinics', 'Real Estate & Construction', 'Education & Coaching', 'Other Business'],
+                'q1_opts' => ['IT, SaaS & Tech', 'E-Commerce & Retail', 'Healthcare & Clinics', 'Real Estate & Infra', 'Education & Coaching', 'Other Business'],
                 'cal_title' => 'Book 1-on-1 Slot',
                 'cal_msg' => "Awesome, *{first_name}*! 🎉 Let's schedule your *1-on-1 Google Meet* right here inside WhatsApp.\n\nPlease pick a convenient *Date* below:",
                 'end_title' => 'Closing Confirmation',
@@ -419,7 +419,7 @@ function getSupportedBotLanguages() {
             ],
             'starter_template' => [
                 'flow_desc' => 'हिन्दी व्हाट्सएप लीड एवं मीटिंग बुकिंग फ़्लो (Hindi Flow)',
-                'q1_title' => 'बिज़नेस श्रेणी (Industry)',
+                'q1_title' => 'बिज़नेस श्रेणी',
                 'q1_msg' => "नमस्ते {first_name}! 👋 *{brand}* में आपका स्वागत है।\n\nहमारी *1-on-1 मीटिंग* से पहले, कृपया बताएं आपका बिज़नेस किस *क्षेत्र (Industry)* में है?",
                 'q1_btn' => 'श्रेणी चुनें',
                 'q1_opts' => ['IT, SaaS और टेक', 'ई-कॉमर्स और रिटेल', 'हेल्थकेयर और क्लिनिक', 'रियल एस्टेट', 'शिक्षा और कोचिंग', 'अन्य (Others)'],
@@ -496,7 +496,7 @@ function getSupportedBotLanguages() {
             ],
             'starter_template' => [
                 'flow_desc' => 'മലയാളം വാട്ട്‌സ്ആപ്പ് ബുക്കിംഗ് ഫ്ലോ (Malayalam Flow)',
-                'q1_title' => 'ബിസിനസ് വിഭാഗം (Industry)',
+                'q1_title' => 'ബിസിനസ് വിഭാഗം',
                 'q1_msg' => "നമസ്കാരം {first_name}! 👋 *{brand}*-ലേക്ക് സ്വാഗതം.\n\nനമ്മുടെ *1-on-1 മീറ്റിംഗിന്* മുൻപ്, നിങ്ങളുടെ ബിസിനസ് ഏത് *മേഖലയിലാണ്* എന്ന് തിരഞ്ഞെടുക്കാമോ?",
                 'q1_btn' => 'മേഖല തിരഞ്ഞെടുക്കുക',
                 'q1_opts' => ['IT & സോഫ്റ്റ്‌വെയർ', 'ഇ-കൊമേഴ്‌സ് & റീട്ടെയിൽ', 'ഹെൽത്ത്കെയർ & ക്ലിനിക്', 'റിയൽ എസ്റ്റേറ്റ്', 'വിദ്യാഭ്യാസം', 'മറ്റുള്ളവ'],
